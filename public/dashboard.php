@@ -3,24 +3,20 @@
 // index.php já incluiu auth_check.php e database.php,
 // então $pdo e $_SESSION['admin_user'] já estão disponíveis.
 
-// Certifique-se de que $pdo esteja disponível. Se você removeu o require_once de index.php,
-// adicione-o aqui, mas a abordagem de incluir em index.php é mais eficiente.
-// require_once __DIR__ . '/../config/database.php'; 
-
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
-// --- Lógica da Função Auxiliar (repetida aqui ou definida em um arquivo de funções comum) ---
-// Para manter a modularidade, o ideal seria ter get_period_query_parts em um arquivo
-// de funções que seria incluído tanto por index.php quanto pelas páginas internas.
-// Por simplicidade, vou replicá-la aqui como se fosse a única página que a usa.
-// Se outras páginas precisarem, mova-a para um 'includes/helpers.php' e inclua lá.
+// Define a página atual para o menu de navegação do sidebar.
+// Isso é crucial para que o link "Dashboard" no menu fique ativo quando esta página é exibida.
+$page = 'dashboard'; 
+
+// --- Lógica da Função Auxiliar (preferencialmente em um arquivo comum como 'includes/helpers.php') ---
 function get_period_query_parts($param_name) {
     $period = $_GET[$param_name] ?? 'today';
     $start_date = $_GET[$param_name . '_start'] ?? null;
     $end_date = $_GET[$param_name . '_end'] ?? null;
 
     $params = [];
-    $where_clause = "created_at >= CURRENT_DATE";
+    $where_clause = ""; // Inicializa vazio para controle
     $label = "Hoje";
 
     switch ($period) {
@@ -42,10 +38,16 @@ function get_period_query_parts($param_name) {
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
             } else {
-                $period = 'today'; // Fallback if custom dates are missing
+                // Fallback para 'today' se 'custom' for selecionado sem datas válidas
+                $period = 'today';
                 $where_clause = "created_at >= CURRENT_DATE";
                 $label = "Hoje";
             }
+            break;
+        default: // Em caso de valor inválido no GET, reverte para 'today'
+            $period = 'today';
+            $where_clause = "created_at >= CURRENT_DATE";
+            $label = "Hoje";
             break;
     }
     return ['where' => $where_clause, 'params' => $params, 'label' => $label, 'period' => $period];
@@ -64,10 +66,13 @@ $users_stmt->execute($users_filter['params']);
 $stats_new_users = $users_stmt->fetchColumn();
 
 // -- Busca estatísticas de Depósitos --
-// A cláusula `WHERE status = 'completed'` deve sempre existir.
-// Se $deposits_filter['where'] for vazio, não adicionamos um "AND" extra.
-$deposits_where_part = $deposits_filter['where'] ? "AND {$deposits_filter['where']}" : "";
-$deposits_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) as total, COUNT(DISTINCT user_id) as count FROM deposits WHERE status = 'completed' {$deposits_where_part}");
+// Inicia a query com a cláusula básica 'status = completed'
+$deposits_query_sql = "SELECT COALESCE(SUM(amount), 0) as total, COUNT(DISTINCT user_id) as count FROM deposits WHERE status = 'completed'";
+// Adiciona a cláusula de período SE ela não estiver vazia
+if (!empty($deposits_filter['where'])) {
+    $deposits_query_sql .= " AND {$deposits_filter['where']}";
+}
+$deposits_stmt = $pdo->prepare($deposits_query_sql);
 $deposits_stmt->execute($deposits_filter['params']);
 $stats_deposits = $deposits_stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -75,8 +80,6 @@ $stats_deposits = $deposits_stmt->fetch(PDO::FETCH_ASSOC);
 $total_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 $total_deposits = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM deposits WHERE status = 'completed'")->fetchColumn();
 
-// Define a página atual para o menu de navegação (usado pelo index.php, mas para consistência)
-$page = $_GET['page'] ?? 'dashboard'; 
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -92,6 +95,7 @@ $page = $_GET['page'] ?? 'dashboard';
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
     <style>
+        /* Seção CSS permanece igual ao que você já tinha */
         :root {
             --bg-dark: #0D1117; --bg-light: #161B22; --border-color: #30363D;
             --text-primary: #c9d1d9; --text-secondary: #8b949e;
@@ -110,8 +114,8 @@ $page = $_GET['page'] ?? 'dashboard';
         .sidebar-nav a:hover { background-color: #2a3038; color: var(--text-primary); }
         .sidebar-nav a.active { background-color: var(--accent-blue); color: #fff; font-weight: 600; }
         .logout-btn { margin-top: auto; }
-        .logout-btn a { display: flex; align-items: center; gap: 0.75rem; color: var(--text-secondary); text-decoration: none; padding: 0.75rem 1rem; border-radius: 6px; font-weight: 500; border: 1px solid var(--text-secondary); } /* Adicionei estilos ao link */
-        .logout-btn a:hover { background-color: #2a3038; color: var(--text-primary); } /* Adicionei hover ao link */
+        .logout-btn a { display: flex; align-items: center; gap: 0.75rem; color: var(--text-secondary); text-decoration: none; padding: 0.75rem 1rem; border-radius: 6px; font-weight: 500; border: 1px solid var(--text-secondary); }
+        .logout-btn a:hover { background-color: #2a3038; color: var(--text-primary); }
         .main-content { overflow-y: auto; }
         h1, h2 { font-weight: 600; }
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
@@ -167,9 +171,16 @@ $page = $_GET['page'] ?? 'dashboard';
                     <div class="stat-card-header with-filter">
                         <span><i class="bi bi-person-plus"></i><span>Novos Usuários</span></span>
                         <div class="card-filter">
-                            <a href="?page=dashboard&users_period=today" class="<?= $users_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                            <a href="?page=dashboard&users_period=week" class="<?= $users_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                            <a href="?page=dashboard&users_period=month" class="<?= $users_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                            <?php 
+                                $current_url_params = $_GET; // Copia os parâmetros GET atuais
+                                $current_url_params['page'] = 'dashboard'; // Garante que a página seja sempre dashboard
+                            ?>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['users_period' => 'today', 'users_period_start' => null, 'users_period_end' => null])) ?>" 
+                               class="<?= $users_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['users_period' => 'week', 'users_period_start' => null, 'users_period_end' => null])) ?>" 
+                               class="<?= $users_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['users_period' => 'month', 'users_period_start' => null, 'users_period_end' => null])) ?>" 
+                               class="<?= $users_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
                             <a href="#" class="date-picker-trigger" data-param-prefix="users_period">Data</a>
                         </div>
                     </div>
@@ -179,9 +190,12 @@ $page = $_GET['page'] ?? 'dashboard';
                     <div class="stat-card-header with-filter">
                         <span><i class="bi bi-arrow-down-circle"></i><span>Depósitos</span></span>
                         <div class="card-filter">
-                            <a href="?page=dashboard&deposits_period=today" class="<?= $deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                            <a href="?page=dashboard&deposits_period=week" class="<?= $deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                            <a href="?page=dashboard&deposits_period=month" class="<?= $deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['deposits_period' => 'today', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                               class="<?= $deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['deposits_period' => 'week', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                               class="<?= $deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['deposits_period' => 'month', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                               class="<?= $deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
                             <a href="#" class="date-picker-trigger" data-param-prefix="deposits_period">Data</a>
                         </div>
                     </div>
@@ -219,30 +233,11 @@ $page = $_GET['page'] ?? 'dashboard';
                 }
             });
 
-            // --- LÓGICA PARA FILTROS INDEPENDENTES (Hoje, Semana, Mês) ---
-            document.querySelectorAll('.card-filter a').forEach(link => {
-                // Ignora os links de data, pois o Flatpickr já cuida deles
-                if (link.classList.contains('date-picker-trigger')) return;
-
-                link.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    
-                    const currentParams = new URLSearchParams(window.location.search);
-                    const linkParams = new URL(this.href).searchParams;
-                    
-                    const newParamKey = [...linkParams.keys()][0]; 
-                    const newParamValue = linkParams.get(newParamKey);
-                    
-                    const prefix = newParamKey.split('_')[0];
-
-                    currentParams.set(newParamKey, newParamValue);
-                    
-                    currentParams.delete(prefix + '_start');
-                    currentParams.delete(prefix + '_end');
-                    
-                    window.location.href = window.location.pathname + '?' + currentParams.toString();
-                });
-            });
+            // --- LÓGICA CORRIGIDA PARA FILTROS HOJE/SEMANA/MÊS ---
+            // Não precisamos mais de JavaScript para esses links se eles gerarem URLs completas em PHP.
+            // O PHP já está gerando URLs com todos os parâmetros, e a navegação direta funciona.
+            // Eu removi o event listener para os links "Hoje", "Semana", "Mês"
+            // pois o PHP já os gera corretamente. Apenas o "Data" (Flatpickr) precisa de JS.
         });
     </script>
 </body>
