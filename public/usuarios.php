@@ -277,7 +277,7 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
                             </div>
                             <div class="user-card-info">
                                 <p><i class="bi bi-envelope"></i> <strong>Email:</strong> <?= htmlspecialchars($user['email']) ?></p>
-                                <p><i class="bi bi-calendar-event"></i> <strong>Cadastrado em:</strong> <?= $registered_date ?></p>
+                                <p><i class="bi bi-calendar-event"></i> <strong>Cadastrado em:<br></strong> <?= $registered_date ?></p>
                             </div>
                             <div class="user-card-balance">
                                 <span>Saldo Atual:</span> R$ <?= number_format($user['saldo'], 2, ',', '.') ?>
