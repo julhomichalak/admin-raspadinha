@@ -6,39 +6,36 @@
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'financeiro'; // Define a página atual para o menu de navegação lateral
 
-$deposits = []; // Inicializa como array vazio para evitar erros caso a consulta falhe
+$deposits_or_transactions = []; // Renomeado para refletir que são transações
 
 try {
     global $pdo; // Garante acesso ao objeto PDO
 
     // Lógica de dados para a página financeira
-    // A consulta foi modificada para selecionar os últimos 100 depósitos (mais que 50)
-    // e também para incluir o 'id' do usuário, caso precise de links diretos.
-    $deposits_stmt = $pdo->query("
+    // *** CORREÇÃO AQUI: USANDO A TABELA 'transactions' ***
+    $transactions_stmt = $pdo->query("
         SELECT 
-            d.id, 
-            d.amount, 
-            d.status, 
-            d.created_at, 
+            t.id, 
+            t.amount, 
+            t.status, 
+            t.created_at, 
             u.name as user_name,
-            u.id as user_id 
-        FROM deposits d 
-        JOIN users u ON d.user_id = u.id 
-        ORDER BY d.created_at DESC 
+            u.id as user_id,
+            t.provider,  -- Adicionado 'provider' para exibir de qual raspadinha/provedor veio
+            t.provider_transaction_id -- Adicionado para mais detalhes
+        FROM transactions t 
+        JOIN users u ON t.user_id = u.id 
+        ORDER BY t.created_at DESC 
         LIMIT 100
     ");
-    $deposits = $deposits_stmt->fetchAll(PDO::FETCH_ASSOC);
+    $deposits_or_transactions = $transactions_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 } catch (PDOException $e) {
-    // Se ocorrer um erro no banco de dados, exibe a mensagem de erro
-    // Em produção, você registraria isso em um log e mostraria uma mensagem amigável ao usuário.
     echo "<div style='color: red; background-color: #ffe6e6; padding: 15px; border: 1px solid red; border-radius: 8px;'>";
-    echo "<h3>Erro ao carregar depósitos:</h3>";
+    echo "<h3>Erro ao carregar transações financeiras:</h3>";
     echo "<p>Por favor, verifique a conexão com o banco de dados e os nomes das tabelas/colunas.</p>";
     echo "<p>Detalhes do erro: " . htmlspecialchars($e->getMessage()) . "</p>";
     echo "</div>";
-    // Opcional: Para depuração mais profunda, você pode interromper a execução aqui
-    // die(); 
 }
 
 ?>
@@ -81,14 +78,14 @@ try {
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
 
         /* Estilos Específicos para a Página Financeiro */
-        .deposit-cards-grid {
+        .transaction-cards-grid { /* Renomeado de .deposit-cards-grid */
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); /* Cards adaptáveis, um pouco maiores */
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
             gap: 1.5rem;
             margin-top: 1.5rem;
         }
 
-        .deposit-card {
+        .transaction-card { /* Renomeado de .deposit-card */
             background-color: var(--bg-light);
             border: 1px solid var(--border-color);
             border-radius: 10px;
@@ -101,13 +98,13 @@ try {
             position: relative;
             overflow: hidden;
         }
-        .deposit-card:hover {
+        .transaction-card:hover {
             transform: translateY(-5px);
             box-shadow: 0 8px 15px rgba(0, 0, 0, 0.3);
         }
         
-        /* Efeito de borda futurista para os cards de depósito (similar ao de usuários) */
-        .deposit-card::before {
+        /* Efeito de borda futurista para os cards de transação */
+        .transaction-card::before {
             content: '';
             position: absolute;
             top: -2px;
@@ -121,11 +118,11 @@ try {
             transition: opacity 0.3s ease-in-out;
             border-radius: 12px;
         }
-        .deposit-card:hover::before {
+        .transaction-card:hover::before {
             opacity: 0.6;
         }
 
-        .deposit-card-header {
+        .transaction-card-header { /* Renomeado de .deposit-card-header */
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -133,46 +130,46 @@ try {
             border-bottom: 1px dashed var(--border-color);
             padding-bottom: 1rem;
         }
-        .deposit-card-header .deposit-icon {
+        .transaction-card-header .transaction-icon { /* Renomeado de .deposit-icon */
             font-size: 2.2rem;
             color: var(--accent-blue);
             background-color: #2a3038;
             border-radius: 50%;
             padding: 0.4rem;
         }
-        .deposit-card-header .deposit-id {
+        .transaction-card-header .transaction-id { /* Renomeado de .deposit-id */
             font-size: 1.1rem;
             font-weight: 600;
             color: var(--text-primary);
         }
 
-        .deposit-card-info p {
+        .transaction-card-info p { /* Renomeado de .deposit-card-info */
             margin: 0.5rem 0;
             color: var(--text-secondary);
             font-size: 0.95rem;
         }
-        .deposit-card-info strong {
+        .transaction-card-info strong {
             color: var(--text-primary);
         }
-        .deposit-card-info .user-link {
+        .transaction-card-info .user-link {
             color: var(--accent-blue);
             text-decoration: none;
             transition: color 0.2s;
         }
-        .deposit-card-info .user-link:hover {
+        .transaction-card-info .user-link:hover {
             text-decoration: underline;
         }
 
-        .deposit-card-amount {
+        .transaction-card-amount { /* Renomeado de .deposit-card-amount */
             font-size: 1.8rem;
             font-weight: 700;
             margin-top: 1rem;
             text-align: right;
             border-top: 1px dashed var(--border-color);
             padding-top: 1rem;
-            color: var(--accent-green); /* Valor do depósito em verde */
+            color: var(--accent-green); /* Valor da transação em verde */
         }
-        .deposit-card-amount span {
+        .transaction-card-amount span {
             font-size: 0.9rem;
             font-weight: 500;
             color: var(--text-secondary);
@@ -180,22 +177,22 @@ try {
             margin-bottom: 0.2rem;
         }
 
-        .deposit-card-status {
+        .transaction-card-status { /* Renomeado de .deposit-card-status */
             display: inline-block;
             padding: 6px 12px;
             border-radius: 20px;
             font-size: 0.85rem;
             font-weight: 600;
             text-transform: uppercase;
-            margin-top: 0.8rem; /* Espaço do valor */
-            align-self: flex-start; /* Alinha o status à esquerda no card */
+            margin-top: 0.8rem;
+            align-self: flex-start;
         }
-        /* Cores de status */
+        /* Cores de status - mantidas as mesmas classes para compatibilidade */
         .status-completed { background-color: rgba(63, 185, 80, 0.2); color: var(--accent-green); border: 1px solid var(--accent-green); }
         .status-pending { background-color: rgba(255, 193, 7, 0.2); color: var(--accent-yellow); border: 1px solid var(--accent-yellow); }
         .status-failed, .status-cancelled { background-color: rgba(226, 76, 76, 0.2); color: var(--accent-red); border: 1px solid var(--accent-red); }
 
-        .no-deposits-found {
+        .no-transactions-found { /* Renomeado de .no-deposits-found */
             text-align: center;
             color: var(--text-secondary);
             padding: 2rem;
@@ -203,7 +200,7 @@ try {
             border-radius: 8px;
             margin-top: 2rem;
         }
-        .no-deposits-found i {
+        .no-transactions-found i {
             font-size: 3rem;
             margin-bottom: 1rem;
             color: var(--accent-blue);
@@ -231,40 +228,41 @@ try {
 
         <main class="main-content">
             <div class="page-header">
-                <h1>Painel Financeiro</h1>
+                <h1>Painel Financeiro - Transações</h1>
             </div>
 
-            <h2>Últimos Depósitos</h2>
+            <h2>Últimas Transações</h2>
             
-            <div class="deposit-cards-grid">
-                <?php if (!empty($deposits)): ?>
-                    <?php foreach ($deposits as $deposit): 
-                        $deposit_date = date('d/m/Y H:i', strtotime($deposit['created_at']));
-                        // Define a classe CSS baseada no status
-                        $status_class = 'status-' . strtolower(str_replace(' ', '-', $deposit['status']));
-                    ?>
-                        <div class="deposit-card">
-                            <div class="deposit-card-header">
-                                <i class="bi bi-currency-dollar deposit-icon"></i>
-                                <span class="deposit-id">Depósito ID: <?= htmlspecialchars($deposit['id']) ?></span>
+            <div class="transaction-cards-grid">
+                <?php if (!empty($deposits_or_transactions)): // Variável renomeada ?>
+                    <?php foreach ($deposits_or_transactions as $transaction): // Iterando sobre 'transaction' ?>
+                        <?php 
+                            $transaction_date = date('d/m/Y H:i', strtotime($transaction['created_at']));
+                            // Define a classe CSS baseada no status
+                            $status_class = 'status-' . strtolower(str_replace(' ', '-', $transaction['status']));
+                        ?>
+                        <div class="transaction-card">
+                            <div class="transaction-card-header">
+                                <i class="bi bi-receipt transaction-icon"></i> <span class="transaction-id">Transação ID: <?= htmlspecialchars($transaction['id']) ?></span>
                             </div>
-                            <div class="deposit-card-info">
-                                <p><i class="bi bi-person"></i> <strong>Usuário:</strong> <a href="index.php?page=usuarios&user_id=<?= $deposit['user_id'] ?>" class="user-link"><?= htmlspecialchars($deposit['user_name']) ?></a></p>
-                                <p><i class="bi bi-calendar-event"></i> <strong>Data:</strong> <?= $deposit_date ?></p>
+                            <div class="transaction-card-info">
+                                <p><i class="bi bi-person"></i> <strong>Usuário:</strong> <a href="index.php?page=usuarios&user_id=<?= $transaction['user_id'] ?>" class="user-link"><?= htmlspecialchars($transaction['user_name']) ?></a></p>
+                                <p><i class="bi bi-box"></i> <strong>Provedor:</strong> <?= htmlspecialchars($transaction['provider'] ?? 'N/A') ?></p>
+                                <p><i class="bi bi-hash"></i> <strong>ID Provedor:</strong> <?= htmlspecialchars($transaction['provider_transaction_id'] ?? 'N/A') ?></p>
+                                <p><i class="bi bi-calendar-event"></i> <strong>Data:</strong> <?= $transaction_date ?></p>
                             </div>
-                            <div class="deposit-card-amount">
-                                <span>Valor:</span> R$ <?= number_format($deposit['amount'], 2, ',', '.') ?>
+                            <div class="transaction-card-amount">
+                                <span>Valor:</span> R$ <?= number_format($transaction['amount'], 2, ',', '.') ?>
                             </div>
-                            <span class="deposit-card-status <?= $status_class ?>">
-                                <?= htmlspecialchars($deposit['status']) ?>
+                            <span class="transaction-card-status <?= $status_class ?>">
+                                <?= htmlspecialchars($transaction['status']) ?>
                             </span>
                         </div>
                     <?php endforeach; ?>
                 <?php else: ?>
-                    <div class="no-deposits-found">
-                        <i class="bi bi-coin"></i>
-                        <p>Nenhum depósito encontrado.</p>
-                        <p>Ainda não há transações para exibir aqui.</p>
+                    <div class="no-transactions-found">
+                        <i class="bi bi-receipt-cutoff"></i> <p>Nenhuma transação encontrada.</p>
+                        <p>Ainda não há dados de transações para exibir aqui.</p>
                     </div>
                 <?php endif; ?>
             </div>
