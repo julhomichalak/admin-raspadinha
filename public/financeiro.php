@@ -12,23 +12,46 @@ $user_id_selected = $_GET['user_id'] ?? null;
 
 $data = []; // Variável para armazenar os dados de qualquer visualização
 
+// Processamento de mensagens de sucesso/erro
+$message = '';
+$message_type = ''; // 'success' or 'error'
+
+if (isset($_GET['success'])) {
+    $message_type = 'success';
+    if ($_GET['success'] === 'deposit_deleted') {
+        $message = 'Depósito excluído com sucesso!';
+    } elseif ($_GET['success'] === 'all_deposits_deleted') {
+        $message = 'Todos os depósitos do usuário foram excluídos com sucesso!';
+    }
+} elseif (isset($_GET['error'])) {
+    $message_type = 'error';
+    if ($_GET['error'] === 'invalid_user_id') {
+        $message = 'Erro: ID de usuário inválido.';
+    } elseif ($_GET['error'] === 'invalid_action') {
+        $message = 'Erro: Ação inválida.';
+    } elseif ($_GET['error'] === 'db_error') {
+        $message = 'Erro no banco de dados ao tentar excluir.';
+    } else {
+        $message = 'Ocorreu um erro desconhecido.';
+    }
+}
+
+
 try {
     global $pdo; // Garante acesso ao objeto PDO
 
     switch ($view) {
         case 'overview':
             // Não carrega dados específicos, apenas mostra as opções.
-            // Poderíamos adicionar um resumo financeiro aqui futuramente.
             break;
 
         case 'deposits_by_user':
             // Busca usuários que têm pelo menos um depósito.
-            // Ordena por nome do usuário para facilitar a busca
             $users_with_deposits_stmt = $pdo->query("
                 SELECT DISTINCT u.id, u.name, u.email, u.created_at
                 FROM users u
                 JOIN transactions t ON u.id = t.user_id
-                WHERE t.amount > 0 AND t.status = 'APPROVED' -- Considerando apenas depósitos 'completed'
+                WHERE t.amount > 0 AND t.status = 'APPROVED'
                 ORDER BY u.name ASC
             ");
             $data['users_with_deposits'] = $users_with_deposits_stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -53,18 +76,14 @@ try {
                 $user_transactions_stmt->execute([$user_id_selected]);
                 $data['user_deposits'] = $user_transactions_stmt->fetchAll(PDO::FETCH_ASSOC);
             } else {
-                // Redireciona de volta para a lista de usuários se user_id for inválido
                 header("Location: index.php?page=financeiro&view=deposits_by_user");
                 exit();
             }
             break;
 
         case 'withdrawals':
-            // **IMPORTANTE**: Assumo que você tem uma tabela `withdrawals` ou 
-            // um campo 'type' na tabela `transactions` para diferenciar saques.
-            // Ajuste a consulta abaixo conforme a sua estrutura de DB.
-
-            // Exemplo 1: Se você tiver uma tabela 'withdrawals' dedicada
+            // **IMPORTANTE**: Ajuste esta consulta conforme a sua estrutura de DB para saques.
+            // Exemplo para tabela 'withdrawals'
             $withdrawals_stmt = $pdo->query("
                 SELECT 
                     w.id, w.amount, w.status, w.created_at, 
@@ -77,17 +96,17 @@ try {
             ");
             $data['withdrawals'] = $withdrawals_stmt->fetchAll(PDO::FETCH_ASSOC);
 
-            // Exemplo 2: Se 'saques' estiverem na tabela 'transactions' com um campo 'type'
+            // Exemplo se saques estiverem na tabela 'transactions' com amount negativo:
             /*
             $withdrawals_stmt = $pdo->query("
-                SELECT 
-                    t.id, t.amount, t.status, t.created_at, 
+                SELECT
+                    t.id, t.amount, t.status, t.created_at,
                     u.name as user_name, u.id as user_id,
                     t.provider as payment_method, t.provider_transaction_id as transaction_id
-                FROM transactions t 
-                JOIN users u ON t.user_id = u.id 
-                WHERE t.type = 'withdrawal' OR t.amount < 0 -- Exemplo: transações negativas ou com type 'withdrawal'
-                ORDER BY t.created_at DESC 
+                FROM transactions t
+                JOIN users u ON t.user_id = u.id
+                WHERE t.amount < 0 AND t.status = 'APPROVED' -- ou outro status de saque concluído
+                ORDER BY t.created_at DESC
                 LIMIT 100
             ");
             $data['withdrawals'] = $withdrawals_stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -101,7 +120,6 @@ try {
     echo "<p>Por favor, verifique a conexão com o banco de dados e os nomes das tabelas/colunas.</p>";
     echo "<p>Detalhes do erro: " . htmlspecialchars($e->getMessage()) . "</p>";
     echo "</div>";
-    // Opcional: em produção, você registraria o erro e mostraria uma mensagem genérica.
 }
 
 ?>
@@ -123,6 +141,10 @@ try {
             --accent-red: #E24C4C; /* Para status de falha/cancelado */
             --accent-yellow: #FFC107; /* Para status pendente */
             --card-bg: #1e2a3a; /* Tom para os cards */
+            --delete-btn-bg: #E24C4C; /* Cor para o botão de exclusão */
+            --delete-btn-hover: #c43c3c;
+            --delete-all-btn-bg: #8b0000; /* Cor mais forte para "excluir tudo" */
+            --delete-all-btn-hover: #6a0000;
         }
         * { box-sizing: border-box; }
         body { font-family: 'Inter', sans-serif; margin: 0; background-color: var(--bg-dark); color: var(--text-primary); }
@@ -175,9 +197,7 @@ try {
             font-size: 3rem;
             color: var(--accent-blue);
         }
-        /* Active state for option buttons if desired, though links handle direct navigation */
-        /* .option-button.active { ... } */
-
+        
         /* Estilos para lista de usuários com depósitos (similar ao de usuários, mas mais simples) */
         .user-list-grid {
             display: grid;
@@ -337,7 +357,8 @@ try {
             margin-top: 0.8rem;
             align-self: flex-start;
         }
-        .status-completed { background-color: rgba(63, 185, 80, 0.2); color: var(--accent-green); border: 1px solid var(--accent-green); }
+        /* Cores de status - atualizadas para refletir o 'APPROVED' e 'PENDING' */
+        .status-approved { background-color: rgba(63, 185, 80, 0.2); color: var(--accent-green); border: 1px solid var(--accent-green); }
         .status-pending { background-color: rgba(255, 193, 7, 0.2); color: var(--accent-yellow); border: 1px solid var(--accent-yellow); }
         .status-failed, .status-cancelled, .status-rejected { background-color: rgba(226, 76, 76, 0.2); color: var(--accent-red); border: 1px solid var(--accent-red); }
         .status-processing { background-color: rgba(88, 166, 255, 0.2); color: var(--accent-blue); border: 1px solid var(--accent-blue); }
@@ -375,6 +396,81 @@ try {
             background-color: #4a90e2;
             transform: translateY(-1px);
         }
+
+        /* Botões de Ação na Transação (Excluir) */
+        .transaction-card-actions {
+            display: flex; /* Para alinhar botões horizontalmente */
+            justify-content: flex-end; /* Alinha à direita */
+            gap: 0.5rem;
+            margin-top: 1rem; /* Espaçamento do conteúdo acima */
+            padding-top: 1rem; /* Espaçamento da borda superior */
+            border-top: 1px dashed var(--border-color);
+        }
+
+        .action-button {
+            background-color: var(--delete-btn-bg);
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 0.85rem;
+            font-weight: 500;
+            transition: background-color 0.2s, transform 0.1s;
+            border: none;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        .action-button:hover {
+            background-color: var(--delete-btn-hover);
+            transform: translateY(-1px);
+        }
+
+        /* Botão "Apagar Todos os Depósitos" */
+        .delete-all-deposits-btn {
+            background-color: var(--delete-all-btn-bg);
+            color: #fff;
+            padding: 10px 18px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-weight: 600;
+            transition: background-color 0.2s, transform 0.1s;
+            border: none;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem; /* Espaço para o próximo conteúdo */
+        }
+        .delete-all-deposits-btn:hover {
+            background-color: var(--delete-all-btn-hover);
+            transform: translateY(-1px);
+        }
+
+        /* Mensagens de Sucesso/Erro */
+        .alert-message {
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 1.5rem;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 0.8rem;
+        }
+        .alert-message.success {
+            background-color: rgba(63, 185, 80, 0.2);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green);
+        }
+        .alert-message.error {
+            background-color: rgba(226, 76, 76, 0.2);
+            color: var(--accent-red);
+            border: 1px solid var(--accent-red);
+        }
+        .alert-message i {
+            font-size: 1.5rem;
+        }
     </style>
 </head>
 <body>
@@ -400,6 +496,13 @@ try {
             <div class="page-header">
                 <h1>Painel Financeiro</h1>
             </div>
+
+            <?php if ($message): ?>
+                <div class="alert-message <?= $message_type ?>">
+                    <i class="bi <?= $message_type === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' ?>"></i>
+                    <span><?= htmlspecialchars($message) ?></span>
+                </div>
+            <?php endif; ?>
 
             <?php if ($view === 'overview'): ?>
                 <h2>Selecione uma opção:</h2>
@@ -443,6 +546,14 @@ try {
                 <a href="index.php?page=financeiro&view=deposits_by_user" class="back-button"><i class="bi bi-arrow-left"></i> Voltar à Lista de Usuários</a>
                 <h2>Depósitos de <?= htmlspecialchars($data['selected_user_name'] ?? 'Usuário Desconhecido') ?></h2>
                 
+                <?php if (!empty($data['user_deposits']) && $user_id_selected): // Verifica se há depósitos e se um user_id está selecionado ?>
+                    <button type="button" class="delete-all-deposits-btn" 
+                            data-user-id="<?= htmlspecialchars($user_id_selected) ?>"
+                            data-user-name="<?= htmlspecialchars($data['selected_user_name'] ?? 'este usuário') ?>">
+                        <i class="bi bi-trash-fill"></i> Apagar Todos os Depósitos de <?= htmlspecialchars($data['selected_user_name'] ?? 'este usuário') ?>
+                    </button>
+                <?php endif; ?>
+
                 <div class="transaction-cards-grid">
                     <?php if (!empty($data['user_deposits'])): ?>
                         <?php foreach ($data['user_deposits'] as $transaction): 
@@ -459,11 +570,19 @@ try {
                                     <p><i class="bi bi-hash"></i> <strong>ID Provedor:</strong> <?= htmlspecialchars($transaction['provider_transaction_id'] ?? 'N/A') ?></p>
                                     <p><i class="bi bi-calendar-event"></i> <strong>Data:</strong> <?= $transaction_date ?></p>
                                 </div>
-                                <div class="transaction-card-amount deposit"> <span>Valor:</span> R$ <?= number_format($transaction['amount'], 2, ',', '.') ?>
+                                <div class="transaction-card-amount deposit">
+                                    <span>Valor:</span> R$ <?= number_format($transaction['amount'], 2, ',', '.') ?>
                                 </div>
                                 <span class="transaction-card-status <?= $status_class ?>">
                                     <?= htmlspecialchars($transaction['status']) ?>
                                 </span>
+                                <div class="transaction-card-actions">
+                                    <button type="button" class="action-button delete-single-deposit" 
+                                            data-transaction-id="<?= htmlspecialchars($transaction['id']) ?>" 
+                                            data-user-id="<?= htmlspecialchars($user_id_selected) ?>">
+                                        <i class="bi bi-trash"></i> Excluir Depósito
+                                    </button>
+                                </div>
                             </div>
                         <?php endforeach; ?>
                     <?php else: ?>
@@ -486,7 +605,8 @@ try {
                         ?>
                             <div class="transaction-card">
                                 <div class="transaction-card-header">
-                                    <i class="bi bi-cash-coin transaction-icon"></i> <span class="transaction-id">Saque ID: <?= htmlspecialchars($withdrawal['id']) ?></span>
+                                    <i class="bi bi-cash-coin transaction-icon"></i>
+                                    <span class="transaction-id">Saque ID: <?= htmlspecialchars($withdrawal['id']) ?></span>
                                 </div>
                                 <div class="transaction-card-info">
                                     <p><i class="bi bi-person"></i> <strong>Usuário:</strong> <a href="index.php?page=usuarios&user_id=<?= $withdrawal['user_id'] ?>" class="user-link"><?= htmlspecialchars($withdrawal['user_name']) ?></a></p>
@@ -494,12 +614,13 @@ try {
                                     <p><i class="bi bi-hash"></i> <strong>ID Transação:</strong> <?= htmlspecialchars($withdrawal['transaction_id'] ?? 'N/A') ?></p>
                                     <p><i class="bi bi-calendar-event"></i> <strong>Data:</strong> <?= $withdrawal_date ?></p>
                                 </div>
-                                <div class="transaction-card-amount withdrawal"> <span>Valor:</span> R$ <?= number_format($withdrawal['amount'], 2, ',', '.') ?>
+                                <div class="transaction-card-amount withdrawal">
+                                    <span>Valor:</span> R$ <?= number_format($withdrawal['amount'], 2, ',', '.') ?>
                                 </div>
                                 <span class="transaction-card-status <?= $status_class ?>">
                                     <?= htmlspecialchars($withdrawal['status']) ?>
                                 </span>
-                            </div>
+                                </div>
                         <?php endforeach; ?>
                     <?php else: ?>
                         <div class="no-data-found">
@@ -517,7 +638,7 @@ try {
         document.addEventListener('DOMContentLoaded', function() {
             // Lógica de busca para a lista de usuários com depósitos
             const userSearchInput = document.getElementById('user-search-input');
-            if (userSearchInput) { // Apenas se o input existir na página atual
+            if (userSearchInput) {
                 userSearchInput.addEventListener('keyup', function() {
                     const filter = this.value.toLowerCase();
                     const userCards = document.querySelectorAll('.user-deposit-card');
@@ -541,9 +662,88 @@ try {
                             noDataFoundMessage.style.display = 'block';
                             noDataFoundMessage.innerHTML = '<i class="bi bi-people"></i><p>Nenhum usuário encontrado com esse filtro.</p>';
                         } else {
-                            // Se encontrar usuários ou o filtro estiver vazio, esconde a mensagem
                             noDataFoundMessage.style.display = 'none';
                         }
+                    }
+                });
+            }
+
+            // --- Lógica para Excluir Depósitos ---
+
+            // 1. Excluir Depósito Individual
+            document.querySelectorAll('.delete-single-deposit').forEach(button => {
+                button.addEventListener('click', function() {
+                    const transactionId = this.dataset.transactionId;
+                    const userId = this.dataset.userId;
+                    const userName = document.querySelector('h2').textContent.replace('Depósitos de ', ''); // Pega o nome do usuário do H2
+                    
+                    if (confirm(`Tem certeza que deseja EXCLUIR o depósito ID ${transactionId} do usuário ${userName}? \nEsta ação é irreversível!`)) {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = 'actions/delete_transaction.php'; // Caminho para o script de exclusão
+
+                        const actionInput = document.createElement('input');
+                        actionInput.type = 'hidden';
+                        actionInput.name = 'action';
+                        actionInput.value = 'delete_single_deposit';
+                        form.appendChild(actionInput);
+
+                        const transactionIdInput = document.createElement('input');
+                        transactionIdInput.type = 'hidden';
+                        transactionIdInput.name = 'transaction_id';
+                        transactionIdInput.value = transactionId;
+                        form.appendChild(transactionIdInput);
+
+                        const userIdInput = document.createElement('input');
+                        userIdInput.type = 'hidden';
+                        userIdInput.name = 'user_id';
+                        userIdInput.value = userId;
+                        form.appendChild(userIdInput);
+
+                        const redirectToInput = document.createElement('input');
+                        redirectToInput.type = 'hidden';
+                        redirectToInput.name = 'redirect_to';
+                        redirectToInput.value = window.location.href; // Redireciona para a mesma página
+                        form.appendChild(redirectToInput);
+
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+                });
+            });
+
+            // 2. Apagar Todos os Depósitos do Usuário
+            const deleteAllDepositsBtn = document.querySelector('.delete-all-deposits-btn');
+            if (deleteAllDepositsBtn) {
+                deleteAllDepositsBtn.addEventListener('click', function() {
+                    const userId = this.dataset.userId;
+                    const userName = this.dataset.userName;
+
+                    if (confirm(`ATENÇÃO: Você está prestes a EXCLUIR TODOS os depósitos do usuário ${userName}. \n\nESTA AÇÃO É IRREVERSÍVEL E PODE AFETAR RELATÓRIOS FINANCEIROS!\n\nConfirma a exclusão de TODOS os depósitos?`)) {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = 'actions/delete_transaction.php'; // Caminho para o script de exclusão
+
+                        const actionInput = document.createElement('input');
+                        actionInput.type = 'hidden';
+                        actionInput.name = 'action';
+                        actionInput.value = 'delete_all_deposits_from_user';
+                        form.appendChild(actionInput);
+
+                        const userIdInput = document.createElement('input');
+                        userIdInput.type = 'hidden';
+                        userIdInput.name = 'user_id';
+                        userIdInput.value = userId;
+                        form.appendChild(userIdInput);
+
+                        const redirectToInput = document.createElement('input');
+                        redirectToInput.type = 'hidden';
+                        redirectToInput.name = 'redirect_to';
+                        redirectToInput.value = window.location.href; // Redireciona para a mesma página
+                        form.appendChild(redirectToInput);
+
+                        document.body.appendChild(form);
+                        form.submit();
                     }
                 });
             }
