@@ -1,7 +1,7 @@
 <?php
 // index.php
-require_once 'includes/auth_check.php';
-require_once 'config/database.php';
+require_once __DIR__ . '/../includes/auth_check.php';
+require_once __DIR__ . '/../config/database.php';
 
 // Busca todos os usuários e o nome do nível de referência
 $stmt = $pdo->query("
@@ -12,7 +12,7 @@ $stmt = $pdo->query("
 ");
 $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-require_once 'includes/header.php';
+require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <h1>Dashboard de Usuários</h1>
@@ -49,4 +49,4 @@ require_once 'includes/header.php';
     </tbody>
 </table>
 
-<?php require_once 'includes/footer.php'; ?>
+<?php require_once __DIR__ . '/../includes/footer.php'; ?>

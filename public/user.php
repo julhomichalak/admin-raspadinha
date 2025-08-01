@@ -1,7 +1,7 @@
 <?php
 // user.php
-require_once 'includes/auth_check.php';
-require_once 'config/database.php';
+require_once __DIR__ . '/../includes/auth_check.php';
+require_once __DIR__ . '/../config/database.php';
 
 $userId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
@@ -41,7 +41,7 @@ $plays = $pdo->prepare("SELECT * FROM historicplay WHERE user_id = ? ORDER BY pl
 $plays->execute([$userId]);
 
 
-require_once 'includes/header.php';
+require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <a href="index.php">&larr; Voltar para a lista</a>
@@ -113,4 +113,4 @@ require_once 'includes/header.php';
     </tbody>
 </table>
 
-<?php require_once 'includes/footer.php'; ?>
+<?php require_once __DIR__ . '/../includes/footer.php'; ?>
