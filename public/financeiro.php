@@ -28,7 +28,7 @@ try {
                 SELECT DISTINCT u.id, u.name, u.email, u.created_at
                 FROM users u
                 JOIN transactions t ON u.id = t.user_id
-                WHERE t.amount > 0 AND t.status = 'completed' -- Considerando apenas depósitos 'completed'
+                WHERE t.amount > 0 AND t.status = 'approved' -- Considerando apenas depósitos 'completed'
                 ORDER BY u.name ASC
             ");
             $data['users_with_deposits'] = $users_with_deposits_stmt->fetchAll(PDO::FETCH_ASSOC);
