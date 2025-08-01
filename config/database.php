@@ -1,5 +1,6 @@
 <?php
 // config/database.php
+date_default_timezone_set('America/Sao_Paulo');
 
 // 1. Tenta obter a DATABASE_URL do ambiente (como na Heroku)
 $dbUrl = getenv('DATABASE_URL');

@@ -3,6 +3,12 @@
 // index.php já incluiu auth_check.php e database.php,
 // então $pdo e $_SESSION['admin_user'] já estão disponíveis.
 
+// Definir o fuso horário para São Paulo (GMT-3)
+// É ideal que esta linha esteja em um arquivo de configuração global (ex: config/app.php)
+// que é incluído no início de todas as requisições.
+date_default_timezone_set('America/Sao_Paulo');
+
+
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'financeiro'; // Define a página atual para o menu de navegação lateral
 
@@ -70,7 +76,7 @@ try {
                         t.id, t.amount, t.status, t.created_at, 
                         t.provider, t.provider_transaction_id
                     FROM transactions t 
-                    WHERE t.user_id = ? AND t.amount > 0 -- Considera transações positivas como depósitos
+                    WHERE t.user_id = ? AND t.amount > 0 
                     ORDER BY t.created_at DESC
                 ");
                 $user_transactions_stmt->execute([$user_id_selected]);
@@ -471,6 +477,86 @@ try {
         .alert-message i {
             font-size: 1.5rem;
         }
+
+        /* Estilos do Modal de Confirmação */
+        .confirmation-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            visibility: hidden; /* Escondido por padrão */
+            opacity: 0;
+            transition: visibility 0s, opacity 0.3s ease-in-out;
+        }
+        .confirmation-modal.show {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        .modal-content {
+            background-color: var(--bg-light);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 2rem;
+            width: 90%;
+            max-width: 450px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            position: relative;
+        }
+        .modal-content h3 {
+            color: var(--accent-red);
+            margin-top: 0;
+            margin-bottom: 1rem;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+        }
+        .modal-content h3 i {
+            font-size: 2rem;
+        }
+        .modal-content p {
+            color: var(--text-primary);
+            margin-bottom: 1.5rem;
+            line-height: 1.6;
+        }
+        .modal-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 1rem;
+        }
+        .modal-button {
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+            border: none;
+        }
+        .modal-button.cancel {
+            background-color: var(--text-secondary);
+            color: var(--text-primary);
+        }
+        .modal-button.cancel:hover {
+            background-color: #7a828b;
+            transform: translateY(-1px);
+        }
+        .modal-button.confirm {
+            background-color: var(--delete-btn-bg);
+            color: #fff;
+        }
+        .modal-button.confirm:hover {
+            background-color: var(--delete-btn-hover);
+            transform: translateY(-1px);
+        }
     </style>
 </head>
 <body>
@@ -549,8 +635,8 @@ try {
                 <?php if (!empty($data['user_deposits']) && $user_id_selected): // Verifica se há depósitos e se um user_id está selecionado ?>
                     <button type="button" class="delete-all-deposits-btn" 
                             data-user-id="<?= htmlspecialchars($user_id_selected) ?>"
-                            data-user-name="<?= htmlspecialchars($data['selected_user_name'] ?? 'este usuário') ?>">
-                        <i class="bi bi-trash-fill"></i> Apagar Todos os Depósitos de <?= htmlspecialchars($data['selected_user_name'] ?? 'este usuário') ?>
+                            data-user-name="<?= htmlspecialchars($data['selected_user_name'] ?? 'este usuário') ?>"
+                            data-delete-type="all_deposits"> <i class="bi bi-trash-fill"></i> Apagar Todos os Depósitos de <?= htmlspecialchars($data['selected_user_name'] ?? 'este usuário') ?>
                     </button>
                 <?php endif; ?>
 
@@ -570,17 +656,16 @@ try {
                                     <p><i class="bi bi-hash"></i> <strong>ID Provedor:</strong> <?= htmlspecialchars($transaction['provider_transaction_id'] ?? 'N/A') ?></p>
                                     <p><i class="bi bi-calendar-event"></i> <strong>Data:</strong> <?= $transaction_date ?></p>
                                 </div>
-                                <div class="transaction-card-amount deposit">
-                                    <span>Valor:</span> R$ <?= number_format($transaction['amount'], 2, ',', '.') ?>
+                                <div class="transaction-card-amount deposit"> <span>Valor:</span> R$ <?= number_format($transaction['amount'], 2, ',', '.') ?>
                                 </div>
                                 <span class="transaction-card-status <?= $status_class ?>">
                                     <?= htmlspecialchars($transaction['status']) ?>
                                 </span>
                                 <div class="transaction-card-actions">
-                                    <button type="button" class="action-button delete-single-deposit" 
+                                    <button type="button" class="action-button delete-trigger" 
                                             data-transaction-id="<?= htmlspecialchars($transaction['id']) ?>" 
-                                            data-user-id="<?= htmlspecialchars($user_id_selected) ?>">
-                                        <i class="bi bi-trash"></i> Excluir Depósito
+                                            data-user-id="<?= htmlspecialchars($user_id_selected) ?>"
+                                            data-delete-type="single_deposit"> <i class="bi bi-trash"></i> Excluir Depósito
                                     </button>
                                 </div>
                             </div>
@@ -634,6 +719,18 @@ try {
             <?php endif; ?>
         </main>
     </div>
+
+    <div id="confirmationModal" class="confirmation-modal">
+        <div class="modal-content">
+            <h3><i class="bi bi-exclamation-triangle-fill"></i> Confirmação de Exclusão</h3>
+            <p id="modalMessage"></p>
+            <div class="modal-buttons">
+                <button type="button" class="modal-button cancel" id="cancelDelete">Cancelar</button>
+                <button type="button" class="modal-button confirm" id="confirmDelete">Confirmar Exclusão</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             // Lógica de busca para a lista de usuários com depósitos
@@ -668,24 +765,64 @@ try {
                 });
             }
 
-            // --- Lógica para Excluir Depósitos ---
+            // --- Lógica do Modal de Confirmação ---
+            const confirmationModal = document.getElementById('confirmationModal');
+            const modalMessage = document.getElementById('modalMessage');
+            const confirmDeleteBtn = document.getElementById('confirmDelete');
+            const cancelDeleteBtn = document.getElementById('cancelDelete');
+
+            let currentAction = null; // Para armazenar a ação a ser executada (função ou dados)
+
+            function showConfirmationModal(message, onConfirmCallback) {
+                modalMessage.textContent = message;
+                confirmationModal.classList.add('show');
+                currentAction = onConfirmCallback; // Armazena a callback para ser chamada ao confirmar
+            }
+
+            function hideConfirmationModal() {
+                confirmationModal.classList.remove('show');
+                currentAction = null;
+            }
+
+            // Event listener para o botão "Confirmar" do modal
+            confirmDeleteBtn.addEventListener('click', function() {
+                if (currentAction) {
+                    currentAction(); // Executa a função de callback
+                }
+                hideConfirmationModal();
+            });
+
+            // Event listener para o botão "Cancelar" do modal
+            cancelDeleteBtn.addEventListener('click', hideConfirmationModal);
+
+            // Clicar fora do modal também o fecha
+            confirmationModal.addEventListener('click', function(event) {
+                if (event.target === confirmationModal) {
+                    hideConfirmationModal();
+                }
+            });
+
+            // --- Ativar botões de exclusão com o novo modal ---
 
             // 1. Excluir Depósito Individual
-            document.querySelectorAll('.delete-single-deposit').forEach(button => {
+            document.querySelectorAll('.delete-trigger').forEach(button => { // Renomeado a classe para ser genérica
                 button.addEventListener('click', function() {
                     const transactionId = this.dataset.transactionId;
                     const userId = this.dataset.userId;
-                    const userName = document.querySelector('h2').textContent.replace('Depósitos de ', ''); // Pega o nome do usuário do H2
-                    
-                    if (confirm(`Tem certeza que deseja EXCLUIR o depósito ID ${transactionId} do usuário ${userName}? \nEsta ação é irreversível!`)) {
+                    const userName = document.querySelector('h2').textContent.replace('Depósitos de ', '');
+                    const deleteType = this.dataset.deleteType; // 'single_deposit'
+
+                    const message = `Tem certeza que deseja EXCLUIR o depósito ID ${transactionId} do usuário ${userName}? \nEsta ação é irreversível e afetará os registros financeiros.`;
+
+                    showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/delete_transaction.php'; // Caminho para o script de exclusão
+                        form.action = 'actions/delete_transaction.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
                         actionInput.name = 'action';
-                        actionInput.value = 'delete_single_deposit';
+                        actionInput.value = 'delete_single_deposit'; // Ação específica
                         form.appendChild(actionInput);
 
                         const transactionIdInput = document.createElement('input');
@@ -703,12 +840,12 @@ try {
                         const redirectToInput = document.createElement('input');
                         redirectToInput.type = 'hidden';
                         redirectToInput.name = 'redirect_to';
-                        redirectToInput.value = window.location.href; // Redireciona para a mesma página
+                        redirectToInput.value = window.location.href;
                         form.appendChild(redirectToInput);
 
                         document.body.appendChild(form);
                         form.submit();
-                    }
+                    });
                 });
             });
 
@@ -718,16 +855,19 @@ try {
                 deleteAllDepositsBtn.addEventListener('click', function() {
                     const userId = this.dataset.userId;
                     const userName = this.dataset.userName;
+                    const deleteType = this.dataset.deleteType; // 'all_deposits'
 
-                    if (confirm(`ATENÇÃO: Você está prestes a EXCLUIR TODOS os depósitos do usuário ${userName}. \n\nESTA AÇÃO É IRREVERSÍVEL E PODE AFETAR RELATÓRIOS FINANCEIROS!\n\nConfirma a exclusão de TODOS os depósitos?`)) {
+                    const message = `ATENÇÃO: Você está prestes a EXCLUIR TODOS os depósitos do usuário ${userName}. \n\nESTA AÇÃO É IRREVERSÍVEL E PODE AFETAR GRAVEMENTE OS RELATÓRIOS FINANCEIROS!\n\nConfirma a exclusão de TODOS os depósitos?`;
+
+                    showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/delete_transaction.php'; // Caminho para o script de exclusão
+                        form.action = 'actions/delete_transaction.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
                         actionInput.name = 'action';
-                        actionInput.value = 'delete_all_deposits_from_user';
+                        actionInput.value = 'delete_all_deposits_from_user'; // Ação específica
                         form.appendChild(actionInput);
 
                         const userIdInput = document.createElement('input');
@@ -739,12 +879,12 @@ try {
                         const redirectToInput = document.createElement('input');
                         redirectToInput.type = 'hidden';
                         redirectToInput.name = 'redirect_to';
-                        redirectToInput.value = window.location.href; // Redireciona para a mesma página
+                        redirectToInput.value = window.location.href;
                         form.appendChild(redirectToInput);
 
                         document.body.appendChild(form);
                         form.submit();
-                    }
+                    });
                 });
             }
         });
