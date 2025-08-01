@@ -23,6 +23,10 @@ function get_period_query_parts($param_name) {
     $label = "Hoje";
 
     switch ($period) {
+        case 'today': // Adicionado para clareza, embora seja o default
+            $where_clause = "created_at >= CURRENT_DATE";
+            $label = "Hoje";
+            break;
         case 'week':
             $where_clause = "created_at >= date_trunc('week', CURRENT_TIMESTAMP)";
             $label = "Esta Semana";
@@ -33,9 +37,15 @@ function get_period_query_parts($param_name) {
             break;
         case 'custom':
             if ($start_date && $end_date) {
+                // Usar DATE() para garantir que a comparação seja apenas pela data, ignorando a hora
                 $where_clause = "DATE(created_at) BETWEEN ? AND ?";
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
+            } else {
+                // Se custom for selecionado mas as datas não forem fornecidas, reverte para hoje
+                $period = 'today';
+                $where_clause = "created_at >= CURRENT_DATE";
+                $label = "Hoje";
             }
             break;
     }
@@ -48,16 +58,19 @@ if ($page === 'dashboard') {
     $deposits_filter = get_period_query_parts('deposits_period');
     
     // -- Busca estatísticas de Novos Usuários --
-    $users_stmt = $pdo->prepare("SELECT COUNT(id) FROM users WHERE {$users_filter['where']}");
+    // Garante que o WHERE clause não esteja vazio
+    $users_where = $users_filter['where'] ? "WHERE {$users_filter['where']}" : "";
+    $users_stmt = $pdo->prepare("SELECT COUNT(id) FROM users {$users_where}");
     $users_stmt->execute($users_filter['params']);
     $stats_new_users = $users_stmt->fetchColumn();
 
     // -- Busca estatísticas de Depósitos --
-    $deposits_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) as total, COUNT(DISTINCT user_id) as count FROM deposits WHERE status = 'completed' AND {$deposits_filter['where']}");
+    $deposits_where = $deposits_filter['where'] ? "AND {$deposits_filter['where']}" : "";
+    $deposits_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) as total, COUNT(DISTINCT user_id) as count FROM deposits WHERE status = 'completed' {$deposits_where}");
     $deposits_stmt->execute($deposits_filter['params']);
     $stats_deposits = $deposits_stmt->fetch(PDO::FETCH_ASSOC);
 
-    // -- Busca estatísticas totais --
+    // -- Busca estatísticas totais (não precisam de filtro de período) --
     $total_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
     $total_deposits = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM deposits WHERE status = 'completed'")->fetchColumn();
 }
@@ -84,7 +97,7 @@ if ($page === 'dashboard') {
         }
         * { box-sizing: border-box; }
         body { font-family: 'Inter', sans-serif; margin: 0; background-color: var(--bg-dark); color: var(--text-primary); }
-        .dashboard-grid { display: grid; grid-template-columns: 280px 1fr; gap: 2rem; padding: 2rem; height: 100vh; }
+        .dashboard-grid { display: grid; grid-template-columns: 280px 1fr; gap: 2rem; padding: 2rem; min-height: 100vh; } /* Alterado para min-height */
         .sidebar { background-color: var(--bg-light); border: 1px solid var(--border-color); border-radius: 10px; padding: 1.5rem; display: flex; flex-direction: column; }
         .admin-profile { text-align: center; border-bottom: 1px solid var(--border-color); padding-bottom: 1.5rem; }
         .admin-profile .icon { font-size: 4rem; color: var(--accent-blue); }
@@ -134,7 +147,7 @@ if ($page === 'dashboard') {
                 <li><a href="index.php?page=relatorios" class="<?= ($page === 'relatorios') ? 'active' : '' ?>"><i class="bi bi-file-earmark-bar-graph-fill"></i> Relatórios</a></li>
             </ul>
             <div class="logout-btn">
-                 <a href="../logout.php"><i class="bi bi-box-arrow-right"></i> Sair da Conta</a>
+                <a href="../logout.php"><i class="bi bi-box-arrow-right"></i> Sair da Conta</a>
             </div>
         </aside>
 
@@ -193,9 +206,11 @@ if ($page === 'dashboard') {
     </div>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
-            // --- LÓGICA DO CALENDÁRIO (sem alterações) ---
+            // --- LÓGICA DO CALENDÁRIO ---
             flatpickr(".date-picker-trigger", {
-                mode: 'range', dateFormat: 'Y-m-d', disableMobile: true,
+                mode: 'range', 
+                dateFormat: 'Y-m-d', 
+                disableMobile: true,
                 onClose: function(selectedDates, dateStr, instance) {
                     if (selectedDates.length === 2) {
                         const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
@@ -212,7 +227,7 @@ if ($page === 'dashboard') {
                 }
             });
 
-            // --- LÓGICA CORRIGIDA PARA FILTROS INDEPENDENTES ---
+            // --- LÓGICA PARA FILTROS INDEPENDENTES (Hoje, Semana, Mês) ---
             document.querySelectorAll('.card-filter a').forEach(link => {
                 // Ignora os links de data, pois o Flatpickr já cuida deles
                 if (link.classList.contains('date-picker-trigger')) return;
@@ -220,29 +235,26 @@ if ($page === 'dashboard') {
                 link.addEventListener('click', function(e) {
                     e.preventDefault();
                     
-                    // Pega todos os parâmetros da URL ATUAL
                     const currentParams = new URLSearchParams(window.location.search);
-                    // Pega os parâmetros do link que foi CLICADO
                     const linkParams = new URL(this.href).searchParams;
                     
-                    // Descobre qual o parâmetro do link clicado (ex: 'users_period')
-                    const newParamKey = linkParams.keys().next().value;
+                    // Pega a chave do parâmetro do link clicado (ex: 'users_period' ou 'deposits_period')
+                    // O link.href contém o parâmetro específico para ele.
+                    const newParamKey = [...linkParams.keys()][0]; 
                     const newParamValue = linkParams.get(newParamKey);
                     
-                    // Pega o prefixo para limpar os parâmetros de data (ex: 'users')
+                    // Extrai o prefixo para limpar parâmetros de data customizada (ex: 'users' ou 'deposits')
                     const prefix = newParamKey.split('_')[0];
 
-                    // Atualiza o parâmetro principal no conjunto de parâmetros atuais
+                    // Atualiza o parâmetro principal do filtro clicado
                     currentParams.set(newParamKey, newParamValue);
                     
-                    // Limpa os parâmetros de data customizada para este card, se houver
+                    // Limpa os parâmetros de data customizada para este card específico
                     currentParams.delete(prefix + '_start');
                     currentParams.delete(prefix + '_end');
                     
-                    // --- A CORREÇÃO ESTÁ AQUI ---
-                    // Reconstrói a URL completa e NAVEGA para ela
-                    const newUrl = window.location.pathname + '?' + currentParams.toString();
-                    window.location.href = newUrl;
+                    // Redireciona para a nova URL, acionando um novo carregamento da página
+                    window.location.href = window.location.pathname + '?' + currentParams.toString();
                 });
             });
         });
