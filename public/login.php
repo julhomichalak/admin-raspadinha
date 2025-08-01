@@ -11,7 +11,7 @@ if (isset($_SESSION['admin_logged_in']) && $_SESSION['admin_logged_in'] === true
 $error = '';
 // Credenciais fixas (IMPORTANTE: para um sistema real, use um banco de dados com senhas hasheadas)
 define('ADMIN_USER', 'admin');
-define('ADMIN_PASS', 'senhaForte123');
+define('ADMIN_PASS', '123');
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $user = $_POST['username'] ?? '';
