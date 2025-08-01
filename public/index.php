@@ -8,15 +8,11 @@ require_once __DIR__ . '/../config/database.php';
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
 // --- Roteamento Simples ---
-// Lista de páginas permitidas para segurança
 $allowed_pages = ['dashboard', 'usuarios', 'financeiro', 'relatorios'];
-// Pega a página da URL, ou usa 'dashboard' como padrão
 $page = $_GET['page'] ?? 'dashboard';
-// Se a página não for permitida, volta para o dashboard
 if (!in_array($page, $allowed_pages)) {
     $page = 'dashboard';
 }
-// Constrói o caminho para o arquivo a ser incluído
 $page_to_include = $page . '.php';
 ?>
 <!DOCTYPE html>
@@ -25,9 +21,14 @@ $page_to_include = $page . '.php';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard - <?= ucfirst($page) ?></title>
+    
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+
     <style>
         :root {
             --bg-dark: #0D1117; --bg-light: #161B22; --border-color: #30363D;
@@ -55,85 +56,32 @@ $page_to_include = $page . '.php';
         h1, h2 { color: var(--text-primary); font-weight: 600; }
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
         
-        /* Estilos genéricos para os cartões e tabelas, que serão usados nas páginas incluídas */
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.5rem; }
         .stat-card { background-color: var(--bg-light); padding: 1.5rem; border-radius: 8px; border: 1px solid var(--border-color); }
         .stat-card-header { display: flex; align-items: center; gap: 0.75rem; color: var(--text-secondary); font-size: 0.9rem; }
         .stat-card .stat-number { font-size: 2.25rem; font-weight: 700; margin: 0.75rem 0 0.25rem 0; }
-        .stat-card .stat-details { color: var(--accent-green); font-size: 0.9rem; }
+        .stat-card .stat-details { color: var(--text-secondary); font-size: 0.9rem; }
         table { width: 100%; border-collapse: collapse; text-align: left; background-color: var(--bg-light); border-radius: 8px; overflow: hidden; border: 1px solid var(--border-color); }
         th, td { padding: 14px 18px; border-bottom: 1px solid var(--border-color); }
         th { font-weight: 600; color: var(--text-secondary); text-transform: uppercase; font-size: 0.75rem; }
         tbody tr:hover { background-color: #222831; }
         .btn { background-color: transparent; border: 1px solid var(--accent-blue); color: var(--accent-blue); padding: 6px 10px; text-decoration: none; border-radius: 6px; font-size: 0.85rem; font-weight: 500; transition: all 0.2s; }
         .btn:hover { background-color: var(--accent-blue); color: var(--bg-dark); }
-        /* Adicione estas novas regras ao CSS existente no seu index.php */
 
-        .stat-card-header.with-filter {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            width: 100%;
-        }
-
-        .card-filter {
-            display: flex;
-            gap: 5px;
-            background-color: var(--bg-dark);
-            padding: 4px;
-            border-radius: 6px;
-        }
-
-        .card-filter a {
-            text-decoration: none;
-            color: var(--text-secondary);
-            font-size: 0.75rem;
-            font-weight: 500;
-            padding: 4px 8px;
-            border-radius: 4px;
-            transition: all 0.2s ease-in-out;
-        }
-
-        .card-filter a:hover {
-            background-color: #30363d;
-            color: var(--text-primary);
-        }
-
-        .card-filter a.active {
-            background-color: var(--accent-blue);
-            color: #fff;
-        }
-
-        .date-filter-form {
-            display: flex;
-            gap: 10px;
-            margin-top: 1rem;
-            align-items: center;
-        }
-
-        .date-filter-form input[type="date"] {
-            background-color: var(--bg-dark);
-            border: 1px solid var(--border-color);
-            color: var(--text-primary);
-            border-radius: 4px;
-            padding: 6px;
-            font-family: 'Inter', sans-serif;
-        }
+        .stat-card-header.with-filter { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+        .card-filter { display: flex; gap: 5px; background-color: var(--bg-dark); padding: 4px; border-radius: 6px; }
+        .card-filter a { text-decoration: none; color: var(--text-secondary); font-size: 0.75rem; font-weight: 500; padding: 4px 8px; border-radius: 4px; transition: all 0.2s; }
+        .card-filter a:hover { background-color: #30363d; color: var(--text-primary); }
+        .card-filter a.active { background-color: var(--accent-blue); color: #fff; }
         
-        .date-filter-form button {
-             background-color: transparent; border: 1px solid var(--accent-green);
-             color: var(--accent-green); cursor: pointer; padding: 6px 10px;
-             border-radius: 4px; transition: all 0.2s ease-in-out;
-        }
-        
-        .date-filter-form button:hover {
-            background-color: var(--accent-green);
-            color: var(--bg-dark);
-        }
-
-        .stat-details {
-             color: var(--text-secondary); /* Mudança para cor neutra */
-        }
+        /* Tema escuro para o Flatpickr */
+        .flatpickr-calendar { background: #2a3038; border-color: var(--border-color); border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+        .flatpickr-day, .flatpickr-weekday { color: var(--text-primary); }
+        .flatpickr-day:hover { background: #3c444f; border-color: #3c444f; }
+        .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange { background: var(--accent-blue); border-color: var(--accent-blue); }
+        .flatpickr-day.inRange { background: rgba(88, 166, 255, 0.2); border-color: transparent; box-shadow: -5px 0 0 rgba(88, 166, 255, 0.2), 5px 0 0 rgba(88, 166, 255, 0.2); }
+        .numInput, .numInputWrapper, .flatpickr-months .flatpickr-month, .flatpickr-current-month, .flatpickr-time input, .flatpickr-time .flatpickr-am-pm { color: var(--text-primary); }
+        .flatpickr-current-month .flatpickr-monthDropdown-months { background: var(--bg-light); }
     </style>
 </head>
 <body>
@@ -157,7 +105,6 @@ $page_to_include = $page . '.php';
 
         <main class="main-content">
             <?php
-                // Inclui o arquivo da página solicitada
                 if (file_exists($page_to_include)) {
                     include $page_to_include;
                 } else {
@@ -166,5 +113,42 @@ $page_to_include = $page . '.php';
             ?>
         </main>
     </div>
+
+    <input type="text" id="date-range-picker" style="display:none;">
+
+    <script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Inicializa o calendário Flatpickr
+        const fp = flatpickr("#date-range-picker", {
+            mode: 'range',
+            dateFormat: 'Y-m-d',
+            onClose: function(selectedDates, dateStr, instance) {
+                if (selectedDates.length === 2) {
+                    const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
+                    const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
+                    const paramPrefix = instance.paramPrefix;
+                    
+                    const url = new URL(window.location);
+                    url.searchParams.set('page', 'dashboard');
+                    url.searchParams.set(paramPrefix, 'custom');
+                    url.searchParams.set(paramPrefix + '_start', startDate);
+                    url.searchParams.set(paramPrefix + '_end', endDate);
+                    
+                    window.location.href = url.toString();
+                }
+            }
+        });
+
+        // Adiciona o evento de clique aos botões 'Data'
+        document.querySelectorAll('.date-picker-trigger').forEach(trigger => {
+            trigger.addEventListener('click', function(e) {
+                e.preventDefault();
+                // Guarda qual card (users, deposits, etc.) acionou o calendário
+                fp.set('paramPrefix', this.dataset.param);
+                fp.open();
+            });
+        });
+    });
+    </script>
 </body>
 </html>
