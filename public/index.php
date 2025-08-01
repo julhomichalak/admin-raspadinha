@@ -46,7 +46,7 @@ $page_to_include = $page . '.php';
         h1, h2 { font-weight: 600; }
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.5rem; }
-        .stat-card { background-color: var(--bg-light); padding: 1.5rem; border-radius: 8px; border: 1px solid var(--border-color); }
+        .stat-card { background-color: var(--bg-light); padding: 1.5rem; border-radius: 8px; border: 1px solid var(--border-color); position: relative; } /* Posição relativa para o calendário */
         .stat-card-header { display: flex; align-items: center; gap: 0.75rem; color: var(--text-secondary); font-size: 0.9rem; }
         .stat-card .stat-number { font-size: 2.25rem; font-weight: 700; margin: 0.75rem 0 0.25rem 0; }
         .stat-card .stat-details { color: var(--text-secondary); font-size: 0.9rem; }
@@ -56,7 +56,7 @@ $page_to_include = $page . '.php';
         .card-filter a:hover { background-color: #30363d; color: var(--text-primary); }
         .card-filter a.active { background-color: var(--accent-blue); color: #fff; font-weight: 600; }
 
-        /* CSS CORRETO PARA O TEMA ESCURO DO FLATPCIKR */
+        /* Estilo e Posicionamento CORRETO para o Flatpickr */
         .flatpickr-calendar { background: #161B22; border-color: var(--border-color); border-radius: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); color: var(--text-primary); }
         .flatpickr-months .flatpickr-month, .flatpickr-current-month { color: inherit; fill: var(--text-primary); }
         .flatpickr-weekday { color: var(--accent-blue); }
@@ -65,7 +65,6 @@ $page_to_include = $page . '.php';
         .flatpickr-day.today { border-color: var(--accent-blue); }
         .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
         .flatpickr-day.inRange { background: rgba(88, 166, 255, 0.2); border-color: transparent; box-shadow: -5px 0 0 rgba(88, 166, 255, 0.2), 5px 0 0 rgba(88, 166, 255, 0.2); }
-        span.flatpickr-day.today:hover { background: var(--accent-blue); }
     </style>
 </head>
 <body>
@@ -77,7 +76,7 @@ $page_to_include = $page . '.php';
                 <p>Administrador</p>
             </div>
             <ul class="sidebar-nav">
-                <li><a href="index.php?page=dashboard" class="<?= ($page === 'dashboard') ? 'active' : '' ?>"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a></li>
+                 <li><a href="index.php?page=dashboard" class="<?= ($page === 'dashboard') ? 'active' : '' ?>"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a></li>
                 <li><a href="index.php?page=usuarios" class="<?= ($page === 'usuarios') ? 'active' : '' ?>"><i class="bi bi-people-fill"></i> Usuários</a></li>
                 <li><a href="index.php?page=financeiro" class="<?= ($page === 'financeiro') ? 'active' : '' ?>"><i class="bi bi-wallet2"></i> Financeiro</a></li>
                 <li><a href="index.php?page=relatorios" class="<?= ($page === 'relatorios') ? 'active' : '' ?>"><i class="bi bi-file-earmark-bar-graph-fill"></i> Relatórios</a></li>
@@ -100,21 +99,27 @@ $page_to_include = $page . '.php';
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
-        // Inicializa o calendário Flatpickr UMA VEZ
-        const fp = flatpickr("#date-range-picker", {
+        // --- LÓGICA DO CALENDÁRIO ---
+        // Inicializa o Flatpickr em TODOS os botões de data de uma vez
+        flatpickr(".date-picker-trigger", {
             mode: 'range',
             dateFormat: 'Y-m-d',
-            disableMobile: true, // Garante que o calendário nativo do celular não apareça
+            disableMobile: true,
+            // static: true, // Garante que o calendário apareça junto ao elemento
             onClose: function(selectedDates, dateStr, instance) {
                 if (selectedDates.length === 2) {
                     const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
                     const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
+                    // Pega o prefixo do parâmetro do próprio botão que foi clicado
+                    const paramPrefix = instance.element.dataset.paramPrefix;
                     
-                    const paramPrefix = instance.paramPrefix;
-                    
-                    // Constrói a URL MANTENDO OS FILTROS DOS OUTROS CARDS
                     const url = new URL(window.location);
-                    // Define os parâmetros para o card que abriu o calendário
+                    // Deleta os parâmetros antigos para este card
+                    url.searchParams.delete(paramPrefix);
+                    url.searchParams.delete(paramPrefix + '_start');
+                    url.searchParams.delete(paramPrefix + '_end');
+
+                    // Adiciona os novos
                     url.searchParams.set(paramPrefix, 'custom');
                     url.searchParams.set(paramPrefix + '_start', startDate);
                     url.searchParams.set(paramPrefix + '_end', endDate);
@@ -124,36 +129,31 @@ $page_to_include = $page . '.php';
             }
         });
 
-        // Adiciona o evento de clique a todos os botões de 'Data'
-        document.querySelectorAll('.date-picker-trigger').forEach(trigger => {
-            trigger.addEventListener('click', function(e) {
-                e.preventDefault();
-                // Diz ao calendário qual o prefixo do parâmetro do card atual
-                fp.set('paramPrefix', this.dataset.paramPrefix);
-                fp.open();
-            });
-        });
-
-        // Mantém os filtros dos outros cards ao clicar em "Hoje", "Semana", "Mês"
+        // --- LÓGICA CORRIGIDA PARA FILTROS INDEPENDENTES ---
         document.querySelectorAll('.card-filter a').forEach(link => {
-            if (!link.classList.contains('date-picker-trigger')) {
-                link.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    const targetUrl = new URL(this.href);
-                    const currentUrl = new URL(window.location);
-                    
-                    // Copia todos os parâmetros da URL atual para a nova, exceto os que serão substituídos
-                    const newParamName = new URLSearchParams(targetUrl.search).keys().next().value;
-                    
-                    currentUrl.searchParams.forEach((value, key) => {
-                        if (!key.startsWith(newParamName.split('_')[0])) {
-                            targetUrl.searchParams.set(key, value);
-                        }
-                    });
+            // Ignora os links de data, pois o Flatpickr já cuida deles
+            if (link.classList.contains('date-picker-trigger')) return;
 
-                    window.location.href = targetUrl.toString();
-                });
-            }
+            link.addEventListener('click', function(e) {
+                e.preventDefault();
+                
+                const currentParams = new URLSearchParams(window.location.search);
+                const linkParams = new URLSearchParams(new URL(this.href).search);
+                
+                // Pega o parâmetro principal do link clicado (ex: 'users_period')
+                const newParamKey = linkParams.keys().next().value;
+                const newParamValue = linkParams.get(newParamKey);
+                const prefix = newParamKey.split('_')[0]; // ex: 'users'
+
+                // Atualiza/adiciona o novo parâmetro
+                currentParams.set(newParamKey, newParamValue);
+                
+                // Limpa os parâmetros de data customizada para este card, se houver
+                currentParams.delete(prefix + '_period_start');
+                currentParams.delete(prefix + '_period_end');
+                
+                window.location.search = currentParams.toString();
+            });
         });
     });
     </script>

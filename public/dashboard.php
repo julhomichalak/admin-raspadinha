@@ -6,7 +6,7 @@ function get_period_query_parts($param_name, $pdo) {
     $end_date = $_GET[$param_name . '_end'] ?? null;
 
     $params = [];
-    $where_clause = "created_at >= CURRENT_DATE"; // Padrão
+    $where_clause = "created_at >= CURRENT_DATE";
     $label = "Hoje";
 
     switch ($period) {
@@ -20,7 +20,6 @@ function get_period_query_parts($param_name, $pdo) {
             break;
         case 'custom':
             if ($start_date && $end_date) {
-                // Usando prepared statements com '?' para segurança
                 $where_clause = "DATE(created_at) BETWEEN ? AND ?";
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
@@ -33,8 +32,6 @@ function get_period_query_parts($param_name, $pdo) {
 // Pega os dados para cada card dinâmico INDEPENDENTEMENTE
 $users_filter = get_period_query_parts('users_period', $pdo);
 $deposits_filter = get_period_query_parts('deposits_period', $pdo);
-// Adicione um filtro para saques, se tiver a tabela
-// $withdraws_filter = get_period_query_parts('withdraws_period', $pdo);
 
 // -- Busca estatísticas de Novos Usuários --
 $users_stmt = $pdo->prepare("SELECT COUNT(id) FROM users WHERE {$users_filter['where']}");
@@ -94,5 +91,3 @@ $total_deposits = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM deposits WHE
         <p class="stat-number">R$ <?= number_format($total_deposits, 2, ',', '.') ?></p>
     </div>
 </div>
-
-<input type="text" id="date-range-picker" style="visibility: hidden; position: fixed;">
