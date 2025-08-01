@@ -191,50 +191,61 @@ if ($page === 'dashboard') {
             <?php endif; ?>
         </main>
     </div>
-
     <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        // Inicializa o calendário Flatpickr
-        flatpickr(".date-picker-trigger", {
-            mode: 'range', dateFormat: 'Y-m-d', disableMobile: true,
-            onClose: function(selectedDates, dateStr, instance) {
-                if (selectedDates.length === 2) {
-                    const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
-                    const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
-                    const paramPrefix = instance.element.dataset.paramPrefix;
-                    
-                    const url = new URL(window.location);
-                    url.searchParams.set(paramPrefix, 'custom');
-                    url.searchParams.set(paramPrefix + '_start', startDate);
-                    url.searchParams.set(paramPrefix + '_end', endDate);
-                    
-                    window.location.href = url.toString();
+        document.addEventListener('DOMContentLoaded', function() {
+            // --- LÓGICA DO CALENDÁRIO (sem alterações) ---
+            flatpickr(".date-picker-trigger", {
+                mode: 'range', dateFormat: 'Y-m-d', disableMobile: true,
+                onClose: function(selectedDates, dateStr, instance) {
+                    if (selectedDates.length === 2) {
+                        const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
+                        const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
+                        const paramPrefix = instance.element.dataset.paramPrefix;
+                        
+                        const url = new URL(window.location);
+                        url.searchParams.set(paramPrefix, 'custom');
+                        url.searchParams.set(paramPrefix + '_start', startDate);
+                        url.searchParams.set(paramPrefix + '_end', endDate);
+                        
+                        window.location.href = url.toString();
+                    }
                 }
-            }
-        });
+            });
 
-        // Lógica para filtros independentes
-        document.querySelectorAll('.card-filter a').forEach(link => {
-            if (link.classList.contains('date-picker-trigger')) return;
+            // --- LÓGICA CORRIGIDA PARA FILTROS INDEPENDENTES ---
+            document.querySelectorAll('.card-filter a').forEach(link => {
+                // Ignora os links de data, pois o Flatpickr já cuida deles
+                if (link.classList.contains('date-picker-trigger')) return;
 
-            link.addEventListener('click', function(e) {
-                e.preventDefault();
-                
-                const currentParams = new URLSearchParams(window.location.search);
-                const linkParams = new URLSearchParams(new URL(this.href).search);
-                
-                const newParamKey = linkParams.keys().next().value;
-                const newParamValue = linkParams.get(newParamKey);
-                const prefix = newParamKey.split('_')[0];
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    
+                    // Pega todos os parâmetros da URL ATUAL
+                    const currentParams = new URLSearchParams(window.location.search);
+                    // Pega os parâmetros do link que foi CLICADO
+                    const linkParams = new URL(this.href).searchParams;
+                    
+                    // Descobre qual o parâmetro do link clicado (ex: 'users_period')
+                    const newParamKey = linkParams.keys().next().value;
+                    const newParamValue = linkParams.get(newParamKey);
+                    
+                    // Pega o prefixo para limpar os parâmetros de data (ex: 'users')
+                    const prefix = newParamKey.split('_')[0];
 
-                currentParams.set(newParamKey, newParamValue);
-                currentParams.delete(prefix + '_period_start');
-                currentParams.delete(prefix + '_period_end');
-                
-                window.location.search = currentParams.toString();
+                    // Atualiza o parâmetro principal no conjunto de parâmetros atuais
+                    currentParams.set(newParamKey, newParamValue);
+                    
+                    // Limpa os parâmetros de data customizada para este card, se houver
+                    currentParams.delete(prefix + '_start');
+                    currentParams.delete(prefix + '_end');
+                    
+                    // --- A CORREÇÃO ESTÁ AQUI ---
+                    // Reconstrói a URL completa e NAVEGA para ela
+                    const newUrl = window.location.pathname + '?' + currentParams.toString();
+                    window.location.href = newUrl;
+                });
             });
         });
-    });
     </script>
 </body>
 </html>
