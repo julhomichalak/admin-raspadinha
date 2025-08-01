@@ -817,7 +817,7 @@ try {
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = 'actions/delete_transaction.php';
+                        form.action = '/delete_transaction.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
@@ -862,7 +862,7 @@ try {
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = 'actions/delete_transaction.php';
+                        form.action = '/delete_transaction.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
