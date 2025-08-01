@@ -680,7 +680,7 @@ try {
                     if (confirm(`Tem certeza que deseja EXCLUIR o depósito ID ${transactionId} do usuário ${userName}? \nEsta ação é irreversível!`)) {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = 'actions/delete_transaction.php'; // Caminho para o script de exclusão
+                        form.action = '/delete_transaction.php'; // Caminho para o script de exclusão
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
@@ -722,7 +722,7 @@ try {
                     if (confirm(`ATENÇÃO: Você está prestes a EXCLUIR TODOS os depósitos do usuário ${userName}. \n\nESTA AÇÃO É IRREVERSÍVEL E PODE AFETAR RELATÓRIOS FINANCEIROS!\n\nConfirma a exclusão de TODOS os depósitos?`)) {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = 'actions/delete_transaction.php'; // Caminho para o script de exclusão
+                        form.action = '/delete_transaction.php'; // Caminho para o script de exclusão
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
