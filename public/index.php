@@ -67,6 +67,73 @@ $page_to_include = $page . '.php';
         tbody tr:hover { background-color: #222831; }
         .btn { background-color: transparent; border: 1px solid var(--accent-blue); color: var(--accent-blue); padding: 6px 10px; text-decoration: none; border-radius: 6px; font-size: 0.85rem; font-weight: 500; transition: all 0.2s; }
         .btn:hover { background-color: var(--accent-blue); color: var(--bg-dark); }
+        /* Adicione estas novas regras ao CSS existente no seu index.php */
+
+        .stat-card-header.with-filter {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+        }
+
+        .card-filter {
+            display: flex;
+            gap: 5px;
+            background-color: var(--bg-dark);
+            padding: 4px;
+            border-radius: 6px;
+        }
+
+        .card-filter a {
+            text-decoration: none;
+            color: var(--text-secondary);
+            font-size: 0.75rem;
+            font-weight: 500;
+            padding: 4px 8px;
+            border-radius: 4px;
+            transition: all 0.2s ease-in-out;
+        }
+
+        .card-filter a:hover {
+            background-color: #30363d;
+            color: var(--text-primary);
+        }
+
+        .card-filter a.active {
+            background-color: var(--accent-blue);
+            color: #fff;
+        }
+
+        .date-filter-form {
+            display: flex;
+            gap: 10px;
+            margin-top: 1rem;
+            align-items: center;
+        }
+
+        .date-filter-form input[type="date"] {
+            background-color: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            border-radius: 4px;
+            padding: 6px;
+            font-family: 'Inter', sans-serif;
+        }
+        
+        .date-filter-form button {
+             background-color: transparent; border: 1px solid var(--accent-green);
+             color: var(--accent-green); cursor: pointer; padding: 6px 10px;
+             border-radius: 4px; transition: all 0.2s ease-in-out;
+        }
+        
+        .date-filter-form button:hover {
+            background-color: var(--accent-green);
+            color: var(--bg-dark);
+        }
+
+        .stat-details {
+             color: var(--text-secondary); /* Mudança para cor neutra */
+        }
     </style>
 </head>
 <body>
