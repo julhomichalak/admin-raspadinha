@@ -9,7 +9,7 @@ date_default_timezone_set('America/Sao_Paulo');
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'relatorios'; // Define a página atual para o menu de navegação lateral
 
-// --- Funções Auxiliares para Filtros de Período (DEFINIDAS AQUI MESMO) ---
+// --- Funções Auxiliares para Filtros de Período ---
 function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
@@ -64,7 +64,7 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
     return ['condition' => $where_condition, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
-// --- Paginação Helper (DEFINIDA AQUI MESMO) ---
+// --- Paginação Helper ---
 function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
     $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
     $total_pages = ceil($total_records / $records_per_page);
@@ -176,14 +176,14 @@ $new_users_in_period = $new_users_count_stmt->fetchColumn();
 // Total de Usuários Cadastrados (geral)
 $total_registered_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 
-// Usuários com Depósitos (aprovados ou pendentes)
-$users_with_deposits_stmt = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE amount > 0 AND (status = 'APPROVED' OR status = 'PENDING')")->fetchColumn();
+// Usuários com Depósitos Pagos/Aprovados (ajustado para 'APPROVED')
+$users_with_approved_deposits_count = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE amount > 0 AND status = 'APPROVED'")->fetchColumn();
 
 // Usuários com Depósitos Pendentes
-$users_with_pending_deposits_stmt = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE amount > 0 AND status = 'PENDING'")->fetchColumn();
+$users_with_pending_deposits_count = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE amount > 0 AND status = 'PENDING'")->fetchColumn();
 
 // Usuários que se cadastraram mas não depositaram (usuários sem nenhuma transação > 0)
-$users_no_deposits_stmt = $pdo->query("
+$users_no_deposits_count = $pdo->query("
     SELECT COUNT(u.id)
     FROM users u
     LEFT JOIN (SELECT DISTINCT user_id FROM transactions WHERE amount > 0 AND (status = 'APPROVED' OR status = 'PENDING')) AS deposited_users
@@ -191,17 +191,20 @@ $users_no_deposits_stmt = $pdo->query("
     WHERE deposited_users.user_id IS NULL
 ")->fetchColumn();
 
-// Usuários Bloqueados
-$blocked_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE is_blocked = TRUE")->fetchColumn();
+// Usuários Bloqueados (Pegar detalhes para o modal)
+$blocked_users_details_stmt = $pdo->query("SELECT id, name, email FROM users WHERE is_blocked = TRUE");
+$blocked_users_list = $blocked_users_details_stmt->fetchAll(PDO::FETCH_ASSOC);
+$blocked_users_count = count($blocked_users_list);
 
-// USUÁRIOS ADMINISTRADORES: CORREÇÃO AQUI - Usando $_SESSION['admin_user'] para verificar se o usuário logado é admin.
-// Se sua tabela 'users' tiver uma coluna 'is_admin' ou 'role', use-a. Por exemplo:
+
+// Usuários Administradores (ASSUMIDAS COMO DADOS FIXOS OU COLUNA 'is_admin' FALSE)
+// Se você tem uma coluna 'is_admin' ou 'role', use-a aqui.
+$admin_users_count = 0; // Por padrão, se não tiver 'is_admin' ou 'role' para identificar.
+// Exemplo se tiver 'is_admin' como BOOLEAN:
 // $admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE is_admin = TRUE")->fetchColumn();
-// ou $admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE role = 'admin'")->fetchColumn();
-// Para evitar o erro "column 'is_admin' does not exist", se não tiver essa coluna ou for diferente:
-$admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE email = '" . $_SESSION['admin_user'] . "' AND id = 1")->fetchColumn(); // Exemplo: se o primeiro admin tem ID 1 e é 'admin@exemplo.com'
-// Caso contrário, ou defina como 0:
-// $admin_users_count = 0; // Se não houver uma forma de identificar admins na DB.
+// Exemplo se tiver 'role' como 'admin':
+// $admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE role = 'admin'")->fetchColumn();
+
 
 // --- Dados para Gráfico de Novos Usuários no Mês (Original) ---
 $users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN u.created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN u.created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users u");
@@ -260,9 +263,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             /* Definindo a grid para 3 colunas e alocando as áreas dos cards */
             grid-template-areas:
                 "total_revenue       faturamento_period  saques_aprovados"
-                "deposits_details    deposits_details    users_stats"
-                "deposits_details    deposits_details    users_chart";
-            grid-template-columns: 1.5fr 1fr 1fr; /* Coluna da esquerda (deposits_details) maior (1.5 partes) */
+                "deposits_details    users_stats         users_stats" /* Ajustado: users_stats ocupa 2 colunas */
+                "deposits_details    users_chart         users_chart"; /* Ajustado: users_chart ocupa 2 colunas */
+            grid-template-columns: 1fr 1fr 1fr; /* Coluna da esquerda (deposits_details) normal (1 parte) */
             gap: 1.5rem;
             margin-bottom: 2rem;
         }
@@ -271,8 +274,8 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .report-card.total-revenue { grid-area: total_revenue; }
         .report-card.faturamento-period { grid-area: faturamento_period; }
         .report-card.saques-aprovados { grid-area: saques_aprovados; }
-        .report-card.deposits-details { grid-area: deposits_details; } /* Novo card de detalhes */
-        .report-card.users-stats { grid-area: users_stats; } /* Novo card de estatísticas de usuário */
+        .report-card.deposits-details { grid-area: deposits_details; }
+        .report-card.users-stats { grid-area: users_stats; }
         .chart-container.users-chart { grid-area: users_chart; }
 
         /* Responsividade para a grid de relatórios */
@@ -569,6 +572,86 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             margin-bottom: 1rem;
         }
 
+        /* Estilos do Modal para Usuários Bloqueados */
+        .blocked-users-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1001; /* Acima do modal de confirmação */
+            visibility: hidden;
+            opacity: 0;
+            transition: visibility 0s, opacity 0.3s ease-in-out;
+        }
+        .blocked-users-modal.show {
+            visibility: visible;
+            opacity: 1;
+        }
+        .blocked-modal-content {
+            background-color: var(--bg-light);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 2rem;
+            width: 90%;
+            max-width: 500px; /* Um pouco maior para a lista de usuários */
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
+            text-align: left;
+            position: relative;
+        }
+        .blocked-modal-content h3 {
+            color: var(--accent-red);
+            margin-top: 0;
+            margin-bottom: 1rem;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        .blocked-modal-list {
+            max-height: 300px; /* Limita a altura para scroll */
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 10px;
+            background-color: var(--bg-dark);
+        }
+        .blocked-modal-list p {
+            margin: 0.5rem 0;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px dashed rgba(var(--border-color), 0.5);
+            color: var(--text-primary);
+        }
+        .blocked-modal-list p:last-child {
+            border-bottom: none;
+        }
+        .blocked-modal-list span.email {
+            color: var(--text-secondary);
+            font-size: 0.9em;
+        }
+        .blocked-modal-close {
+            background-color: var(--accent-blue);
+            color: #fff;
+            padding: 8px 15px;
+            border-radius: 6px;
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background-color 0.2s;
+            margin-top: 1.5rem;
+            display: block; /* Ocupa toda a largura */
+            width: fit-content; /* Ajusta ao texto */
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .blocked-modal-close:hover {
+            background-color: #4a90e2;
+        }
+
     </style>
 </head>
 <body>
@@ -762,18 +845,18 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                             <span><?= number_format($new_users_in_period, 0, ',', '.') ?></span>
                         </div>
                         <div class="user-stats-metric-item highlight">
-                            <strong>Com Depósito:</strong>
-                            <span><?= number_format($users_with_deposits_stmt, 0, ',', '.') ?></span>
+                            <strong>Com Depósito (Aprov.):</strong>
+                            <span><?= number_format($users_with_approved_deposits_count, 0, ',', '.') ?></span>
                         </div>
                         <div class="user-stats-metric-item yellow">
                             <strong>Depósitos Pendentes:</strong>
-                            <span><?= number_format($users_with_pending_deposits_stmt, 0, ',', '.') ?></span>
+                            <span><?= number_format($users_with_pending_deposits_count, 0, ',', '.') ?></span>
                         </div>
                         <div class="user-stats-metric-item">
                             <strong>Sem Depósito (Ativos):</strong>
                             <span><?= number_format($users_no_deposits_stmt, 0, ',', '.') ?></span>
                         </div>
-                        <div class="user-stats-metric-item red">
+                        <div class="user-stats-metric-item red clickable-blocked-users" data-users='<?= json_encode($blocked_users_list) ?>'>
                             <strong>Bloqueados:</strong>
                             <span><?= number_format($blocked_users_count, 0, ',', '.') ?></span>
                         </div>
@@ -800,6 +883,16 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
 
         </main>
     </div>
+
+    <div id="blockedUsersModal" class="blocked-users-modal">
+        <div class="blocked-modal-content">
+            <h3><i class="bi bi-lock-fill"></i> Usuários Bloqueados</h3>
+            <div class="blocked-modal-list" id="blockedUsersList">
+                </div>
+            <button type="button" class="blocked-modal-close">Fechar</button>
+        </div>
+    </div>
+
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
@@ -872,6 +965,41 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     }
                 });
             }
+
+            // --- Lógica do Modal de Usuários Bloqueados ---
+            const blockedUsersMetricItem = document.querySelector('.clickable-blocked-users');
+            const blockedUsersModal = document.getElementById('blockedUsersModal');
+            const blockedUsersList = document.getElementById('blockedUsersList');
+            const blockedModalCloseBtn = document.querySelector('.blocked-modal-close');
+
+            if (blockedUsersMetricItem) {
+                blockedUsersMetricItem.style.cursor = 'pointer'; // Indica que é clicável
+                blockedUsersMetricItem.addEventListener('click', function() {
+                    const usersData = JSON.parse(this.dataset.users); // Pega os dados dos usuários bloqueados
+
+                    blockedUsersList.innerHTML = ''; // Limpa a lista anterior
+                    if (usersData.length > 0) {
+                        usersData.forEach(user => {
+                            const p = document.createElement('p');
+                            p.innerHTML = `<strong>ID: ${user.id}</strong> - ${user.name}<br><span class="email">${user.email}</span>`;
+                            blockedUsersList.appendChild(p);
+                        });
+                    } else {
+                        blockedUsersList.innerHTML = '<p style="text-align: center;">Nenhum usuário bloqueado.</p>';
+                    }
+                    blockedUsersModal.classList.add('show');
+                });
+            }
+
+            blockedModalCloseBtn.addEventListener('click', function() {
+                blockedUsersModal.classList.remove('show');
+            });
+
+            blockedUsersModal.addEventListener('click', function(event) {
+                if (event.target === blockedUsersModal) {
+                    blockedUsersModal.classList.remove('show');
+                }
+            });
         });
     </script>
 </body>
