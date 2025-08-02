@@ -68,47 +68,48 @@ function get_period_query_parts($param_name, $date_column = 'created_at', $defau
 global $pdo; // Garante que a variável $pdo, que vem de database.php, esteja acessível aqui
 
 // Filtro de período para as estatísticas de novos usuários e depósitos no dashboard
-$dashboard_filter = get_period_query_parts('dashboard_period', 'created_at', 'today'); // Usando um único filtro para o dashboard
+// Nota: O card 'Total de Usuários' NÃO usará este filtro para sua contagem principal.
+// Ele só é usado para 'Novos Usuários' e métricas financeiras por período.
+$dashboard_filter = get_period_query_parts('dashboard_period', 'created_at', 'today');
 $dashboard_where = $dashboard_filter['where'] ? "WHERE {$dashboard_filter['where']}" : "";
 $dashboard_params = $dashboard_filter['params'];
 
-// --- Novas Estatísticas para o Dashboard ---
+// --- Estatísticas para o Dashboard ---
 
-// 1. Total de Usuários Cadastrados (todos os tempos)
+// 1. Total de Usuários Cadastrados (todos os tempos, SEMPRE sem filtro de período)
 $total_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 
-// 2. Novos Usuários no Período Selecionado
+// 2. Novos Usuários no Período Selecionado (USA o filtro do dashboard)
 $new_users_stmt = $pdo->prepare("SELECT COUNT(id) FROM users {$dashboard_where}");
 $new_users_stmt->execute($dashboard_params);
 $dashboard_new_users = $new_users_stmt->fetchColumn();
 
-// 3. Valor Total de Depósitos Aprovados no Período Selecionado
+// 3. Valor Total de Depósitos Aprovados no Período Selecionado (USA o filtro do dashboard)
+// Coluna 'created_at' em 'transactions'
 $total_deposits_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions {$dashboard_where} AND status = 'APPROVED'");
 $total_deposits_amount_stmt->execute($dashboard_params);
 $dashboard_total_deposits = $total_deposits_amount_stmt->fetchColumn();
 
-// 4. Número de Depósitos Aprovados no Período Selecionado
+// 4. Número de Depósitos Aprovados no Período Selecionado (USA o filtro do dashboard)
+// Coluna 'created_at' em 'transactions'
 $count_approved_deposits_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions {$dashboard_where} AND status = 'APPROVED'");
 $count_approved_deposits_stmt->execute($dashboard_params);
 $dashboard_approved_deposits_count = $count_approved_deposits_stmt->fetchColumn();
 
-// 5. Número de Depósitos Pendentes no Período Selecionado
+// 5. Número de Depósitos Pendentes no Período Selecionado (USA o filtro do dashboard)
+// Coluna 'created_at' em 'transactions'
 $count_pending_deposits_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions {$dashboard_where} AND status = 'PENDING'");
 $count_pending_deposits_stmt->execute($dashboard_params);
 $dashboard_pending_deposits_count = $count_pending_deposits_stmt->fetchColumn();
 
-// 6. Valor Total de Saques Aprovados no Período Selecionado
+// 6. Valor Total de Saques Aprovados no Período Selecionado (USA o filtro do dashboard)
+// Coluna 'created_at' em 'transactions' para saques (amount < 0)
 $total_withdrawals_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions {$dashboard_where} AND status = 'APPROVED' AND amount < 0");
 $total_withdrawals_amount_stmt->execute($dashboard_params);
 $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()); // Usar abs para valor positivo
 
-// 7. Total de Afiliados Cadastrados (todos os tempos)
+// 7. Total de Afiliados Cadastrados (todos os tempos, SEMPRE sem filtro de período)
 $total_affiliates = $pdo->query("SELECT COUNT(id) FROM users WHERE referrer_id IS NOT NULL")->fetchColumn();
-
-
-// No momento, não teremos gráficos ou tabelas detalhadas aqui, apenas resumos.
-// Os dados para o gráfico de pizza de novos usuários por dia são específicos do relatório de usuários,
-// então não os incluiremos na dashboard para manter o foco no resumo.
 
 ?>
 <!DOCTYPE html>
@@ -122,6 +123,7 @@ $total_affiliates = $pdo->query("SELECT COUNT(id) FROM users WHERE referrer_id I
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+
     <style>
         /* Variáveis CSS globais */
         :root {
@@ -299,15 +301,23 @@ $total_affiliates = $pdo->query("SELECT COUNT(id) FROM users WHERE referrer_id I
                     <div class="summary-card-title">
                         <i class="bi bi-people"></i>
                         <span>Total de Usuários</span>
+                        </div>
+                    <p class="summary-card-value"><?= number_format($total_users, 0, ',', '.') ?></p>
+                    <p class="summary-card-details">
+                        Usuários cadastrados no sistema (todos os tempos).
+                    </p>
+                    <a href="index.php?page=usuarios" class="summary-card-link">Ver Todos os Usuários <i class="bi bi-arrow-right-circle"></i></a>
+                </div>
+
+                <div class="summary-card users-card">
+                    <div class="summary-card-title">
+                        <i class="bi bi-person-plus"></i>
+                        <span>Novos Usuários</span>
                         <div class="card-filter">
                             <?php
                                 // Parâmetros para os links de filtro
                                 $current_url_params = $_GET;
                                 $current_url_params['page'] = 'dashboard';
-                                // Define o período para 'all_time' para este card, pois ele mostra o total geral.
-                                // Se o usuário selecionar um período, a filtragem será para "Novos Usuários".
-                                // O filtro "Todo o Período" para este card específico deve ser sempre o padrão.
-                                $filter_all_time = array_merge($current_url_params, ['dashboard_period' => 'all_time', 'dashboard_period_start' => null, 'dashboard_period_end' => null]);
                             ?>
                             <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'today', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
                                class="<?= $dashboard_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
@@ -315,59 +325,92 @@ $total_affiliates = $pdo->query("SELECT COUNT(id) FROM users WHERE referrer_id I
                                class="<?= $dashboard_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
                             <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'month', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
                                class="<?= $dashboard_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                            <a href="?<?= http_build_query($filter_all_time) ?>"
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'all_time', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
                                class="<?= $dashboard_filter['period'] === 'all_time' ? 'active' : '' ?>">Total</a>
                             <a href="#" class="date-picker-trigger" data-param-prefix="dashboard_period">Data</a>
                         </div>
                     </div>
-                    <p class="summary-card-value"><?= number_format($dashboard_filter['period'] === 'all_time' ? $total_users : $dashboard_new_users, 0, ',', '.') ?></p>
+                    <p class="summary-card-value"><?= number_format($dashboard_new_users, 0, ',', '.') ?></p>
                     <p class="summary-card-details">
-                        <?= $dashboard_filter['period'] === 'all_time' ? 'Usuários cadastrados no sistema (todos os tempos).' : 'Novos usuários cadastrados ' . strtolower($dashboard_filter['label']) . '.' ?>
+                        Novos usuários cadastrados <?= strtolower($dashboard_filter['label']) ?>.
                     </p>
-                    <a href="index.php?page=usuarios" class="summary-card-link">Ver Todos os Usuários <i class="bi bi-arrow-right-circle"></i></a>
+                    <a href="index.php?page=relatorios&new_users_period=<?= $dashboard_filter['period'] ?>&new_users_period_start=<?= htmlspecialchars($_GET['dashboard_period_start'] ?? '') ?>&new_users_period_end=<?= htmlspecialchars($_GET['dashboard_period_end'] ?? '') ?>" class="summary-card-link">Ver Relatórios de Usuários <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
                 <div class="summary-card finance-card">
                     <div class="summary-card-title">
                         <i class="bi bi-cash-stack"></i>
                         <span>Depósitos Aprovados</span>
+                         <div class="card-filter">
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'today', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'week', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'month', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                             <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'all_time', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'all_time' ? 'active' : '' ?>">Total</a>
+                            <a href="#" class="date-picker-trigger" data-param-prefix="dashboard_period">Data</a>
+                        </div>
                     </div>
                     <p class="summary-card-value money">R$ <?= number_format($dashboard_total_deposits, 2, ',', '.') ?></p>
                     <p class="summary-card-details">
                         <?= number_format($dashboard_approved_deposits_count, 0, ',', '.') ?> depósitos aprovados <?= strtolower($dashboard_filter['label']) ?>.
                     </p>
-                    <a href="index.php?page=financeiro&period=<?= $dashboard_filter['period'] ?>&start=<?= htmlspecialchars($_GET['dashboard_period_start'] ?? '') ?>&end=<?= htmlspecialchars($_GET['dashboard_period_end'] ?? '') ?>" class="summary-card-link">Ver Detalhes Financeiros <i class="bi bi-arrow-right-circle"></i></a>
+                    <a href="index.php?page=financeiro&deposits_revenue_period=<?= $dashboard_filter['period'] ?>&deposits_revenue_period_start=<?= htmlspecialchars($_GET['dashboard_period_start'] ?? '') ?>&deposits_revenue_period_end=<?= htmlspecialchars($_GET['dashboard_period_end'] ?? '') ?>" class="summary-card-link">Ver Detalhes Financeiros <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
                 <div class="summary-card finance-card">
                     <div class="summary-card-title">
                         <i class="bi bi-cash-coin"></i>
                         <span>Saques Aprovados</span>
+                         <div class="card-filter">
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'today', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'week', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'month', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                             <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'all_time', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'all_time' ? 'active' : '' ?>">Total</a>
+                            <a href="#" class="date-picker-trigger" data-param-prefix="dashboard_period">Data</a>
+                        </div>
                     </div>
                     <p class="summary-card-value negative">R$ <?= number_format($dashboard_total_withdrawals, 2, ',', '.') ?></p>
                     <p class="summary-card-details">
                         Total de saques aprovados <?= strtolower($dashboard_filter['label']) ?>.
                     </p>
-                    <a href="index.php?page=financeiro&show_withdrawals=true&period=<?= $dashboard_filter['period'] ?>&start=<?= htmlspecialchars($_GET['dashboard_period_start'] ?? '') ?>&end=<?= htmlspecialchars($_GET['dashboard_period_end'] ?? '') ?>" class="summary-card-link">Gerenciar Saques <i class="bi bi-arrow-right-circle"></i></a>
+                    <a href="index.php?page=financeiro&approved_withdrawals_period=<?= $dashboard_filter['period'] ?>&approved_withdrawals_period_start=<?= htmlspecialchars($_GET['dashboard_period_start'] ?? '') ?>&approved_withdrawals_period_end=<?= htmlspecialchars($_GET['dashboard_period_end'] ?? '') ?>" class="summary-card-link">Gerenciar Saques <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
                 <div class="summary-card finance-card">
                     <div class="summary-card-title">
                         <i class="bi bi-hourglass-split"></i>
                         <span>Depósitos Pendentes</span>
+                         <div class="card-filter">
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'today', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'week', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                            <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'month', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                             <a href="?<?= http_build_query(array_merge($current_url_params, ['dashboard_period' => 'all_time', 'dashboard_period_start' => null, 'dashboard_period_end' => null])) ?>"
+                               class="<?= $dashboard_filter['period'] === 'all_time' ? 'active' : '' ?>">Total</a>
+                            <a href="#" class="date-picker-trigger" data-param-prefix="dashboard_period">Data</a>
+                        </div>
                     </div>
                     <p class="summary-card-value" style="color: var(--accent-yellow);"><?= number_format($dashboard_pending_deposits_count, 0, ',', '.') ?></p>
                     <p class="summary-card-details">
                         Transações de depósito aguardando aprovação <?= strtolower($dashboard_filter['label']) ?>.
                     </p>
-                    <a href="index.php?page=financeiro&show_pending_deposits=true&period=<?= $dashboard_filter['period'] ?>&start=<?= htmlspecialchars($_GET['dashboard_period_start'] ?? '') ?>&end=<?= htmlspecialchars($_GET['dashboard_period_end'] ?? '') ?>" class="summary-card-link">Revisar Depósitos <i class="bi bi-arrow-right-circle"></i></a>
+                    <a href="index.php?page=financeiro&show_pending_deposits=true&all_deposits_detail_period=<?= $dashboard_filter['period'] ?>&all_deposits_detail_period_start=<?= htmlspecialchars($_GET['dashboard_period_start'] ?? '') ?>&all_deposits_detail_period_end=<?= htmlspecialchars($_GET['dashboard_period_end'] ?? '') ?>" class="summary-card-link">Revisar Depósitos <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
                 <div class="summary-card users-card">
                     <div class="summary-card-title">
                         <i class="bi bi-person-lines-fill"></i>
                         <span>Total de Afiliados</span>
-                    </div>
+                        </div>
                     <p class="summary-card-value"><?= number_format($total_affiliates, 0, ',', '.') ?></p>
                     <p class="summary-card-details">
                         Usuários que indicaram outros usuários para a plataforma.
@@ -379,7 +422,7 @@ $total_affiliates = $pdo->query("SELECT COUNT(id) FROM users WHERE referrer_id I
                     <div class="summary-card-title">
                         <i class="bi bi-bar-chart-line"></i>
                         <span>Relatórios Detalhados</span>
-                    </div>
+                        </div>
                     <p class="summary-card-value" style="font-size: 1.8rem;">Análises Completas</p>
                     <p class="summary-card-details">
                         Acesse métricas avançadas e visualize tendências do sistema.
