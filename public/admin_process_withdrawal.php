@@ -1,5 +1,6 @@
 <?php
 // public/admin_process_withdrawal.php
+// API para o administrador processar (aprovar/rejeitar) solicitações de saque
 
 // Inicia a sessão (se já não estiver iniciada globalmente)
 if (session_status() == PHP_SESSION_NONE) {
@@ -14,16 +15,21 @@ if (!isset($_SESSION['admin_user'])) {
 }
 
 header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Origin: *'); // Considere restringir em produção
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 
+// Handle preflight requests
 if ($_SERVER['REQUEST_METHOD'] == 'OPTIONS') {
     http_response_code(200);
     exit();
 }
 
+// ***** CORREÇÃO FINAL PARA A CONEXÃO DO DB DO ADMIN *****
+// Conforme a estrutura do seu admin, o db do admin é acessado via:
 require_once __DIR__ . '/../config/database.php';
+// E auth_check.php não é necessário aqui, pois já verificamos $_SESSION['admin_user']
+// require_once __DIR__ . '/../includes/auth_check.php'; // REMOVIDO: Não necessário aqui
 
 date_default_timezone_set('America/Sao_Paulo');
 
@@ -45,7 +51,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $pdo = db();
+    // ***** AQUI ESTÁ A CHAVE: Obter a variável $pdo que config/database.php deve definir *****
+    // Se config/database.php define $pdo diretamente (ex: $pdo = new PDO(...);) sem 'global' ou 'return',
+    // precisamos declará-la como global aqui para acessá-la.
+    // Se config/database.php já tem 'global $pdo;' ou retorna a conexão, esta linha está ok.
+    global $pdo;
+    // Se config/database.php RETORNA a conexão, você PRECISA mudar para:
+    // $pdo = require_once __DIR__ . '/../config/database.php';
+    // Mas, dado que outros scripts do admin funcionam com 'global $pdo;', vamos manter essa premissa.
+
 
     try {
         $pdo->beginTransaction();
@@ -84,7 +98,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $update_withdrawal_stmt = $pdo->prepare("UPDATE withdrawals SET status = 'REJECTED', processed_at = NOW(), rejection_reason = ? WHERE id = ?");
             $update_withdrawal_stmt->execute([$sanitized_rejection_reason, $withdrawal_id]);
 
-            // ***** CORREÇÃO AQUI *****
             // Usar o operador de concatenação '||' do PostgreSQL e fazer um CAST explícito para TEXT no parâmetro.
             $update_transaction_stmt = $pdo->prepare("UPDATE transactions SET status = 'REJECTED', updated_at = NOW(), description = description || ' (Motivo da Rejeição: ' || CAST(? AS TEXT) || ')' WHERE user_id = ? AND withdrawal_id = ?");
             $update_transaction_stmt->execute([$sanitized_rejection_reason, $user_id, $withdrawal_id]);
@@ -103,11 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        // Este error_log mostrará a mensagem exata do PDOException no log do servidor
         error_log("Erro ao processar saque admin (ID: {$withdrawal_id}, Ação: {$action}): " . $e->getMessage());
         $response['message'] = 'Erro interno do servidor ao processar o saque. Tente novamente mais tarde.';
-        // Opcional: Adicionar a mensagem de erro do banco de dados na resposta para depuração em dev
-        // $response['debug_db_error'] = $e->getMessage();
     }
 } else {
     http_response_code(405);
