@@ -165,25 +165,30 @@ $deposits_detail_results = $deposits_detail_stmt->fetchAll(PDO::FETCH_ASSOC);
 // --- Dados para o Card de Estatísticas de Usuários ---
 
 // Filtros para Novos Usuários
-$new_users_filter = get_period_query_parts('new_users_period', 'today', 'u.created_at');
+$new_users_filter = get_period_query_parts('new_users_period', 'today', 'created_at'); // 'created_at' aqui é da tabela 'users'
 $new_users_where = $new_users_filter['condition'] ? "AND ({$new_users_filter['condition']})" : "";
+$new_users_params = $new_users_filter['params'];
 
 // Contagem de Novos Usuários no Período
-$new_users_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM users u WHERE 1=1 {$new_users_where}");
-$new_users_count_stmt->execute($new_users_filter['params']);
+$new_users_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM users WHERE 1=1 {$new_users_where}");
+$new_users_count_stmt->execute($new_users_params);
 $new_users_in_period = $new_users_count_stmt->fetchColumn();
 
 // Total de Usuários Cadastrados (geral)
 $total_registered_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 
-// Usuários com Depósitos Pagos/Aprovados (ajustado para 'APPROVED')
-$users_with_approved_deposits_count = $pdo->query("SELECT COUNT(id) FROM transactions WHERE status = 'APPROVED'")->fetchColumn();
+// **AJUSTE AQUI:** Total de Depósitos Aprovados (contagem de transações para o período selecionado)
+$approved_deposits_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE status = 'APPROVED' {$new_users_where}");
+$approved_deposits_count_stmt->execute($new_users_params);
+$users_with_approved_deposits_count = $approved_deposits_count_stmt->fetchColumn();
 
-// Usuários com Depósitos Pendentes (apenas usuários distintos com status 'PENDING' em algum momento)
-$users_with_pending_deposits_count = $pdo->query("SELECT COUNT(id) FROM transactions WHERE status = 'PENDING'")->fetchColumn();
+// **AJUSTE AQUI:** Total de Depósitos Pendentes (contagem de transações para o período selecionado)
+$pending_deposits_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE status = 'PENDING' {$new_users_where}");
+$pending_deposits_count_stmt->execute($new_users_params);
+$users_with_pending_deposits_count = $pending_deposits_count_stmt->fetchColumn();
 
 // Usuários que se cadastraram mas não depositaram (usuários sem NENHUM depósito, de qualquer status ou tipo)
-// A query mais robusta para isso é encontrar usuários cujos IDs NÃO EXISTAM na tabela de transações
+// Mantido sem filtro de período, pois normalmente é uma métrica global.
 $users_no_deposits_count = $pdo->query("
     SELECT COUNT(u.id)
     FROM users u
@@ -262,7 +267,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             display: grid;
             /* Definindo a grid para 3 colunas e alocando as áreas dos cards */
             grid-template-areas:
-                "total_revenue       faturamento_period  saques_aprovados"
+                "total_revenue      faturamento_period  saques_aprovados"
                 "deposits_details    users_stats         users_stats" /* Ajustado: users_stats ocupa 2 colunas */
                 "deposits_details    users_chart         users_chart"; /* Ajustado: users_chart ocupa 2 colunas */
             grid-template-columns: 1fr 1fr 1fr; /* Coluna da esquerda (deposits_details) normal (1 parte) */
@@ -854,7 +859,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                         </div>
                         <div class="user-stats-metric-item">
                             <strong>Sem Depósito (Ativos):</strong>
-                            <span><?= number_format($users_no_deposits_stmt, 0, ',', '.') ?></span>
+                            <span><?= number_format($users_no_deposits_count, 0, ',', '.') ?></span>
                         </div>
                         <div class="user-stats-metric-item red clickable-blocked-users" data-users='<?= json_encode($blocked_users_list) ?>'>
                             <strong>Bloqueados:</strong>
@@ -876,8 +881,8 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             </div>
 
             <div class="history-section">
-                 <h3><i class="bi bi-card-checklist"></i> Saques Pendentes (Em breve...)</h3>
-                 <p class="text-secondary" style="text-align: center;">Esta seção listará as solicitações de saque pendentes para revisão.</p>
+                    <h3><i class="bi bi-card-checklist"></i> Saques Pendentes (Em breve...)</h3>
+                    <p class="text-secondary" style="text-align: center;">Esta seção listará as solicitações de saque pendentes para revisão.</p>
             </div>
 
 
