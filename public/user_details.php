@@ -14,37 +14,45 @@ $page = 'usuarios'; // Define a página atual para o menu de navegação lateral
 $userId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
 if (!$userId) {
-    header("Location: index.php?page=usuarios"); 
+    header("Location: index.php?page=usuarios");
     exit;
 }
 
-// Lógica para atualizar o saldo
+// Lógica para atualizar o saldo (manter separada por ser uma ação mais direta)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_balance'])) {
     $newBalance = filter_input(INPUT_POST, 'saldo', FILTER_VALIDATE_FLOAT);
     if ($newBalance !== false && $newBalance >= 0) {
         $updateStmt = $pdo->prepare("UPDATE users SET saldo = ?, updated_at = NOW() WHERE id = ?");
         $updateStmt->execute([$newBalance, $userId]);
-        header("Location: user_details.php?id=$userId&status=success&message=Saldo atualizado com sucesso."); 
+        header("Location: user_details.php?id=$userId&status=success&message=" . urlencode("Saldo atualizado com sucesso."));
         exit;
     } else {
-        header("Location: user_details.php?id=$userId&status=error&message=Erro ao atualizar saldo."); 
+        header("Location: user_details.php?id=$userId&status=error&message=" . urlencode("Erro ao atualizar saldo: valor inválido."));
         exit;
     }
 }
 
-// Busca os dados completos do usuário
+// Busca os dados completos do usuário E TODOS OS NÍVEIS DE REFERÊNCIA
 $stmt = $pdo->prepare("SELECT u.*, rl.name as level_name FROM users u LEFT JOIN referral_levels rl ON u.level_id = rl.id WHERE u.id = ?");
 $stmt->execute([$userId]);
 $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$user) {
-    header("Location: index.php?page=usuarios&status=error&message=Usuário não encontrado.");
+    header("Location: index.php?page=usuarios&status=error&message=" . urlencode("Usuário não encontrado."));
     exit;
 }
 
+// Busca todos os níveis de referência para o dropdown (se existir a tabela referral_levels)
+try {
+    $referral_levels_stmt = $pdo->query("SELECT id, name FROM referral_levels ORDER BY id ASC");
+    $referral_levels = $referral_levels_stmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    $referral_levels = []; // Fallback se a tabela não existir ou houver erro
+    error_log("Erro ao buscar referral_levels: " . $e->getMessage());
+}
+
+
 // --- Funções Auxiliares para Filtros de Período ---
-// Corrigido para retornar uma cláusula WHERE que *pode* ter parâmetros
-// e os parâmetros em si. A montagem final da query será mais explícita.
 function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
@@ -73,12 +81,12 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
             } else {
-                $period = 'all_time'; 
+                $period = 'all_time';
                 $label = "Todo o Período";
             }
             break;
         case 'all_time':
-            $where_condition = ""; 
+            $where_condition = "";
             $params = [];
             $label = "Todo o Período";
             break;
@@ -95,12 +103,11 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
 function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
     $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
     $total_pages = ceil($total_records / $records_per_page);
-    if ($total_pages == 0) $total_pages = 1; // Garante pelo menos 1 página se não houver registros
+    if ($total_pages == 0) $total_pages = 1;
 
-    // Ajusta a página atual para não ser menor que 1 ou maior que o total_pages
     if ($current_page > $total_pages) $current_page = $total_pages;
     if ($current_page < 1) $current_page = 1;
-    
+
     $offset = ($current_page - 1) * $records_per_page;
 
     return ['current_page' => $current_page, 'total_pages' => $total_pages, 'offset' => $offset];
@@ -108,7 +115,7 @@ function get_pagination_params($total_records, $records_per_page, $current_page_
 
 
 // --- Lógica de Carregamento de Dados com Filtros e Paginação ---
-$limit_results = 10; 
+$limit_results = 10;
 
 // Depósitos
 $deposits_filter = get_period_query_parts('deposits_period', 'all_time', 'created_at');
@@ -121,7 +128,7 @@ if (!empty($deposits_filter['condition'])) {
     $deposits_count_query_base .= " AND {$deposits_filter['condition']}";
     $deposits_params = array_merge($deposits_params, $deposits_filter['params']);
 }
-$deposits_query_base .= " AND amount > 0 AND status = 'APPROVED'"; // Condições fixas sempre no final do base
+$deposits_query_base .= " AND amount > 0 AND status = 'APPROVED'";
 $deposits_count_query_base .= " AND amount > 0 AND status = 'APPROVED'";
 
 $deposits_count_stmt = $pdo->prepare($deposits_count_query_base);
@@ -183,7 +190,7 @@ $commissions_stmt = $pdo->prepare($commissions_query_final);
 $commissions_stmt->execute($commissions_params);
 $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Processamento de mensagens de sucesso/erro (agora mais genérico com 'message')
+// Processamento de mensagens de sucesso/erro
 $message = '';
 $message_type = '';
 
@@ -204,12 +211,12 @@ if (isset($_GET['status'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard - Detalhes de <?= htmlspecialchars($user['name']) ?></title>
-    
+
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    
+
     <style>
         /* Variáveis CSS globais (copiadas das outras páginas) */
         :root {
@@ -337,20 +344,27 @@ if (isset($_GET['status'])) {
         .details-item.commission span { color: var(--accent-blue); }
         .details-item.total-withdrawn span { color: var(--accent-red); }
 
-        /* Formulário de Alterar Saldo */
-        .form-inline {
-            display: flex;
-            align-items: center;
+        /* Formulários de Edição */
+        .edit-form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
             gap: 1rem;
-            margin-top: 1.5rem;
-            flex-wrap: wrap;
+            margin-top: 1rem;
         }
-        .form-inline label {
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .form-group label {
             color: var(--text-primary);
             font-weight: 500;
             font-size: 0.95rem;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
         }
-        .form-inline input[type="number"] {
+        .form-group input, .form-group select {
             padding: 10px;
             background-color: var(--bg-dark);
             border: 1px solid var(--border-color);
@@ -359,13 +373,19 @@ if (isset($_GET['status'])) {
             font-size: 1rem;
             outline: none;
             transition: border-color 0.2s, box-shadow 0.2s;
-            max-width: 150px;
+            width: 100%; /* Ocupa a largura total do grid item */
         }
-        .form-inline input[type="number"]:focus {
+        .form-group input:focus, .form-group select:focus {
             border-color: var(--accent-blue);
             box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.2);
         }
-        .form-inline button {
+        .form-actions {
+            grid-column: 1 / -1; /* Ocupa todas as colunas no grid */
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 1rem;
+        }
+        .form-actions button {
             background-color: var(--accent-blue);
             color: #fff;
             padding: 10px 18px;
@@ -375,19 +395,22 @@ if (isset($_GET['status'])) {
             font-size: 1rem;
             font-weight: 600;
             transition: background-color 0.2s, transform 0.1s;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
         }
-        .form-inline button:hover {
+        .form-actions button:hover {
             background-color: #4a90e2;
             transform: translateY(-1px);
         }
-        
+
         /* Contêiner de botões de gerenciamento de usuário */
         .user-management-actions {
             display: flex;
             gap: 1rem;
             margin-top: 1.5rem;
             flex-wrap: wrap;
-            justify-content: flex-end; /* Alinhar à direita */
+            justify-content: flex-end;
             border-top: 1px dashed var(--border-color);
             padding-top: 1.5rem;
         }
@@ -413,7 +436,7 @@ if (isset($_GET['status'])) {
         }
         .user-management-actions .block-user-btn {
             background-color: var(--block-btn-bg);
-            color: var(--bg-dark); /* Texto escuro no amarelo */
+            color: var(--bg-dark);
         }
         .user-management-actions .block-user-btn:hover {
             background-color: #d4a700;
@@ -463,17 +486,17 @@ if (isset($_GET['status'])) {
             padding: 12px 15px;
             border-bottom: 1px solid var(--border-color);
         }
-        .history-section thead tr { 
+        .history-section thead tr {
             background-color: var(--bg-dark);
         }
-        .history-section th { 
-            font-weight: 600; 
-            color: var(--text-secondary); 
-            text-transform: uppercase; 
+        .history-section th {
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
             font-size: 0.8rem;
         }
-        .history-section tbody tr:hover { 
-            background-color: #2c2c2c; 
+        .history-section tbody tr:hover {
+            background-color: #2c2c2c;
         }
         .history-section tbody tr:last-child td {
             border-bottom: none;
@@ -501,14 +524,14 @@ if (isset($_GET['status'])) {
         }
 
         /* Estilos para os filtros de período */
-        .card-filter { 
+        .card-filter {
             display: flex;
             gap: 5px;
             background-color: var(--bg-dark);
             padding: 4px;
             border-radius: 6px;
         }
-        .card-filter a { 
+        .card-filter a {
             text-decoration: none;
             color: var(--text-secondary);
             font-size: 0.75rem;
@@ -521,7 +544,7 @@ if (isset($_GET['status'])) {
             background-color: #30363d;
             color: var(--text-primary);
         }
-        .card-filter a.active { 
+        .card-filter a.active {
             background-color: var(--accent-blue);
             color: #fff;
             font-weight: 600;
@@ -572,7 +595,7 @@ if (isset($_GET['status'])) {
             cursor: not-allowed;
         }
 
-        /* Estilos do Modal de Confirmação (copiado do financeiro.php) */
+        /* Estilos do Modal de Confirmação */
         .confirmation-modal {
             position: fixed;
             top: 0;
@@ -687,21 +710,50 @@ if (isset($_GET['status'])) {
 
             <div class="details-card-section">
                 <h3><i class="bi bi-person-circle"></i> Informações Principais</h3>
-                <div class="details-grid">
-                    <div class="details-item"><strong>ID:</strong> <span><?= htmlspecialchars($user['id']) ?></span></div>
-                    <div class="details-item"><strong>Email:</strong> <span><?= htmlspecialchars($user['email']) ?></span></div>
-                    <div class="details-item"><strong>Username:</strong> <span><?= htmlspecialchars($user['username'] ?? 'N/A') ?></span></div>
-                    <div class="details-item"><strong>Telefone:</strong> <span><?= htmlspecialchars($user['phone'] ?? 'N/A') ?></span></div>
-                    <div class="details-item"><strong>CPF/Documento:</strong> <span><?= htmlspecialchars($user['document'] ?? 'N/A') ?></span></div>
-                    <div class="details-item"><strong>Nível:</strong> <span><?= htmlspecialchars($user['level_name'] ?? 'N/A') ?></span></div>
-                    <div class="details-item"><strong>Código de Referência:</strong> <span><code><?= htmlspecialchars($user['referral_code'] ?? 'N/A') ?></code></span></div>
-                    <div class="details-item"><strong>Indicado por (ID):</strong> <span><?= htmlspecialchars($user['referrer_id'] ?? 'Nenhum') ?></span></div>
-                    <div class="details-item"><strong>XP:</strong> <span><?= htmlspecialchars(number_format($user['xp'], 0, ',', '.')) ?></span></div>
-                    <div class="details-item"><strong>Membro Desde:</strong> <span><?= date('d/m/Y H:i', strtotime($user['created_at'])) ?></span></div>
-                    <div class="details-item"><strong>Último Login:</strong> <span><?= htmlspecialchars($user['last_login'] ? date('d/m/Y H:i', strtotime($user['last_login'])) : 'N/A') ?></span></div>
-                    <div class="details-item"><strong>Status:</strong> <span><?= $user['is_blocked'] ? '<i class="bi bi-lock-fill" style="color:var(--accent-red);"></i> Bloqueado' : '<i class="bi bi-unlock-fill" style="color:var(--accent-green);"></i> Ativo' ?></span></div>
-                </div>
-                
+                <form method="POST" action="actions/update_user_profile.php" class="edit-form-grid">
+                    <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['id']) ?>">
+                    <input type="hidden" name="redirect_to" value="user_details.php?id=<?= htmlspecialchars($user['id']) ?>">
+
+                    <div class="form-group">
+                        <label for="name"><i class="bi bi-person"></i> Nome:</label>
+                        <input type="text" name="name" id="name" value="<?= htmlspecialchars($user['name']) ?>" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="email"><i class="bi bi-envelope"></i> Email:</label>
+                        <input type="email" name="email" id="email" value="<?= htmlspecialchars($user['email']) ?>" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="phone"><i class="bi bi-phone"></i> Telefone:</label>
+                        <input type="text" name="phone" id="phone" value="<?= htmlspecialchars($user['phone'] ?? '') ?>">
+                    </div>
+                    <div class="form-group">
+                        <label for="document"><i class="bi bi-file-earmark-person"></i> CPF/Documento:</label>
+                        <input type="text" name="document" id="document" value="<?= htmlspecialchars($user['document'] ?? '') ?>">
+                    </div>
+                    <div class="form-group">
+                        <label for="xp"><i class="bi bi-star"></i> XP:</label>
+                        <input type="number" name="xp" id="xp" value="<?= htmlspecialchars($user['xp']) ?>">
+                    </div>
+                    <div class="form-group">
+                        <label for="level_id"><i class="bi bi-arrow-up-right-square"></i> Nível:</label>
+                        <select name="level_id" id="level_id">
+                            <?php if (!empty($referral_levels)): ?>
+                                <?php foreach ($referral_levels as $level): ?>
+                                    <option value="<?= htmlspecialchars($level['id']) ?>"
+                                            <?= ($level['id'] == $user['level_id']) ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($level['name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <option value="<?= htmlspecialchars($user['level_id']) ?>" selected><?= htmlspecialchars($user['level_name'] ?? 'N/A') ?></option>
+                            <?php endif; ?>
+                        </select>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" name="update_profile"><i class="bi bi-save"></i> Salvar Alterações</button>
+                    </div>
+                </form>
+
                 <h3><i class="bi bi-wallet2"></i> Dados Financeiros</h3>
                 <div class="details-grid">
                     <div class="details-item balance"><strong>Saldo Atual:</strong> <span>R$ <?= number_format($user['saldo'], 2, ',', '.') ?></span></div>
@@ -727,7 +779,7 @@ if (isset($_GET['status'])) {
                             data-user-name="<?= htmlspecialchars($user['name']) ?>"
                             data-current-status="<?= htmlspecialchars($user['is_blocked'] ? 'true' : 'false') ?>"
                             data-action-type="toggle_block">
-                        <i class="bi <?= $user['is_blocked'] ? 'bi-unlock-fill' : 'bi-lock-fill' ?>"></i> 
+                        <i class="bi <?= $user['is_blocked'] ? 'bi-unlock-fill' : 'bi-lock-fill' ?>"></i>
                         <?= $user['is_blocked'] ? 'Desbloquear Acesso' : 'Bloquear Acesso' ?>
                     </button>
                     <button type="button" class="action-button delete-user-btn"
@@ -743,13 +795,13 @@ if (isset($_GET['status'])) {
                 <h3>
                     <div><i class="bi bi-cash-stack title-icon"></i> Últimos Depósitos</div>
                     <div class="card-filter">
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'today', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'today', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>"
                            class="<?= $deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'week', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'week', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>"
                            class="<?= $deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'month', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'month', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>"
                            class="<?= $deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'all_time', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'all_time', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>"
                            class="<?= $deposits_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
                         <a href="#" class="date-picker-trigger" data-param-prefix="deposits_period">Data</a>
                     </div>
@@ -760,7 +812,7 @@ if (isset($_GET['status'])) {
                     </thead>
                     <tbody>
                         <?php if (!empty($deposits_results)): ?>
-                            <?php foreach ($deposits_results as $row): 
+                            <?php foreach ($deposits_results as $row):
                                 $transaction_date = date('d/m/Y H:i', strtotime($row['created_at']));
                                 $status_class = 'status-' . strtolower(str_replace(' ', '-', $row['status']));
                             ?>
@@ -784,13 +836,12 @@ if (isset($_GET['status'])) {
                         <span class="disabled">Anterior</span>
                     <?php endif; ?>
 
-                    <?php 
-                    // Limita o número de páginas exibidas para evitar muitas bolinhas
+                    <?php
                     $start_page = max(1, $deposits_pagination['current_page'] - 2);
                     $end_page = min($deposits_pagination['total_pages'], $deposits_pagination['current_page'] + 2);
 
-                    if ($start_page > 1) { echo '<span>...</span>'; } // Reticências no início
-                    
+                    if ($start_page > 1) { echo '<span>...</span>'; }
+
                     for ($i = $start_page; $i <= $end_page; $i++): ?>
                         <?php if ($i == $deposits_pagination['current_page']): ?>
                             <span class="current-page"><?= $i ?></span>
@@ -799,7 +850,7 @@ if (isset($_GET['status'])) {
                         <?php endif; ?>
                     <?php endfor; ?>
 
-                    <?php if ($end_page < $deposits_pagination['total_pages']): echo '<span>...</span>'; endif; // Reticências no final ?>
+                    <?php if ($end_page < $deposits_pagination['total_pages']): echo '<span>...</span>'; endif; ?>
 
                     <?php if ($deposits_pagination['current_page'] < $deposits_pagination['total_pages']): ?>
                         <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => $deposits_pagination['current_page'] + 1])) ?>">Próximo</a>
@@ -813,13 +864,13 @@ if (isset($_GET['status'])) {
                 <h3>
                     <div><i class="bi bi-controller title-icon"></i> Últimas Jogadas</div>
                     <div class="card-filter">
-                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'today', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'today', 'plays_period_start' => null, 'plays_period_end' => null])) ?>"
                            class="<?= $plays_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'week', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'week', 'plays_period_start' => null, 'plays_period_end' => null])) ?>"
                            class="<?= $plays_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'month', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'month', 'plays_period_start' => null, 'plays_period_end' => null])) ?>"
                            class="<?= $plays_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'all_time', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'all_time', 'plays_period_start' => null, 'plays_period_end' => null])) ?>"
                            class="<?= $plays_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
                         <a href="#" class="date-picker-trigger" data-param-prefix="plays_period">Data</a>
                     </div>
@@ -850,12 +901,12 @@ if (isset($_GET['status'])) {
                         <span class="disabled">Anterior</span>
                     <?php endif; ?>
 
-                    <?php 
+                    <?php
                     $start_page = max(1, $plays_pagination['current_page'] - 2);
                     $end_page = min($plays_pagination['total_pages'], $plays_pagination['current_page'] + 2);
 
                     if ($start_page > 1) { echo '<span>...</span>'; }
-                    
+
                     for ($i = $start_page; $i <= $end_page; $i++): ?>
                         <?php if ($i == $plays_pagination['current_page']): ?>
                             <span class="current-page"><?= $i ?></span>
@@ -873,18 +924,18 @@ if (isset($_GET['status'])) {
                     <?php endif; ?>
                 </div>
             </div>
-            
+
             <div class="history-section">
                 <h3>
                     <div><i class="bi bi-piggy-bank title-icon"></i> Últimas Transações de Comissão</div>
                     <div class="card-filter">
-                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'today', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'today', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>"
                            class="<?= $commissions_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'week', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'week', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>"
                            class="<?= $commissions_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'month', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'month', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>"
                            class="<?= $commissions_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'all_time', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'all_time', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>"
                            class="<?= $commissions_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
                         <a href="#" class="date-picker-trigger" data-param-prefix="commissions_period">Data</a>
                     </div>
@@ -916,12 +967,12 @@ if (isset($_GET['status'])) {
                         <span class="disabled">Anterior</span>
                     <?php endif; ?>
 
-                    <?php 
+                    <?php
                     $start_page = max(1, $commissions_pagination['current_page'] - 2);
                     $end_page = min($commissions_pagination['total_pages'], $commissions_pagination['current_page'] + 2);
 
                     if ($start_page > 1) { echo '<span>...</span>'; }
-                    
+
                     for ($i = $start_page; $i <= $end_page; $i++): ?>
                         <?php if ($i == $commissions_pagination['current_page']): ?>
                             <span class="current-page"><?= $i ?></span>
@@ -958,24 +1009,24 @@ if (isset($_GET['status'])) {
         document.addEventListener('DOMContentLoaded', function() {
             // --- LÓGICA DO CALENDÁRIO (Flatpickr) ---
             flatpickr(".date-picker-trigger", {
-                mode: 'range', 
-                dateFormat: 'Y-m-d', 
+                mode: 'range',
+                dateFormat: 'Y-m-d',
                 disableMobile: true,
                 onClose: function(selectedDates, dateStr, instance) {
                     if (selectedDates.length === 2) {
                         const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
                         const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
                         const paramPrefix = instance.element.dataset.paramPrefix;
-                        
+
                         const url = new URL(window.location.href);
-                        
+
                         url.searchParams.set(paramPrefix, 'custom');
                         url.searchParams.set(paramPrefix + '_start', startDate);
                         url.searchParams.set(paramPrefix + '_end', endDate);
-                        
+
                         // Reseta a paginação ao aplicar um filtro de data
-                        url.searchParams.set(paramPrefix.replace('_period', '_page'), 1); 
-                        
+                        url.searchParams.set(paramPrefix.replace('_period', '_page'), 1);
+
                         url.searchParams.set('id', <?= json_encode($userId) ?>); // Garante que o user_id seja mantido
 
                         window.location.href = url.toString();
@@ -1000,7 +1051,7 @@ if (isset($_GET['status'])) {
                     // Remove os parâmetros de data personalizada para ESTE filtro específico
                     currentUrl.searchParams.delete(paramPrefix + '_period_start');
                     currentUrl.searchParams.delete(paramPrefix + '_period_end');
-                    
+
                     // Adiciona/atualiza o parâmetro principal do filtro
                     currentUrl.searchParams.set(newParamKey, newParamValue);
 
@@ -1036,7 +1087,7 @@ if (isset($_GET['status'])) {
 
             confirmActionBtn.addEventListener('click', function() {
                 if (actionToExecute) {
-                    actionToExecute(); 
+                    actionToExecute();
                 }
                 hideConfirmationModal();
             });
@@ -1065,7 +1116,7 @@ if (isset($_GET['status'])) {
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/manage_user.php'; // Script de gerenciamento de usuário
+                        form.action = 'actions/manage_user.php'; // Script de gerenciamento de usuário
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
@@ -1100,12 +1151,12 @@ if (isset($_GET['status'])) {
                     const currentStatus = this.dataset.currentStatus === 'true'; // Converte para booleano
                     const actionText = currentStatus ? 'DESBLOQUEAR' : 'BLOQUEAR';
                     const message = `Tem certeza que deseja **${actionText}** o acesso do usuário **${userName}** ao sistema?` +
-                                    `<br><br>Ele(a) ${currentStatus ? 'poderá fazer login novamente.' : 'NÃO poderá mais fazer login.'}`; // Mensagem ajustada
+                                    `<br><br>Ele(a) ${currentStatus ? 'poderá fazer login novamente.' : 'NÃO poderá mais fazer login.'}`;
 
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/manage_user.php';
+                        form.action = 'actions/manage_user.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
