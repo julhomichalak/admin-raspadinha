@@ -53,11 +53,12 @@ try {
 
         case 'deposits_by_user':
             // Busca usuários que têm pelo menos um depósito.
+            // A consulta foi ajustada para incluir status 'PENDING'
             $users_with_deposits_stmt = $pdo->query("
                 SELECT DISTINCT u.id, u.name, u.email, u.created_at
                 FROM users u
                 JOIN transactions t ON u.id = t.user_id
-                WHERE t.amount > 0 AND t.status = 'APPROVED'
+                WHERE t.amount > 0 AND (t.status = 'APPROVED' OR t.status = 'PENDING')
                 ORDER BY u.name ASC
             ");
             $data['users_with_deposits'] = $users_with_deposits_stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -72,11 +73,11 @@ try {
 
                 // Busca todas as transações (depósitos) para o usuário selecionado
                 $user_transactions_stmt = $pdo->prepare("
-                    SELECT 
-                        t.id, t.amount, t.status, t.created_at, 
+                    SELECT
+                        t.id, t.amount, t.status, t.created_at,
                         t.provider, t.provider_transaction_id
-                    FROM transactions t 
-                    WHERE t.user_id = ? AND t.amount > 0 
+                    FROM transactions t
+                    WHERE t.user_id = ? AND t.amount > 0
                     ORDER BY t.created_at DESC
                 ");
                 $user_transactions_stmt->execute([$user_id_selected]);
@@ -91,13 +92,13 @@ try {
             // **IMPORTANTE**: Ajuste esta consulta conforme a sua estrutura de DB para saques.
             // Exemplo para tabela 'withdrawals'
             $withdrawals_stmt = $pdo->query("
-                SELECT 
-                    w.id, w.amount, w.status, w.created_at, 
+                SELECT
+                    w.id, w.amount, w.status, w.created_at,
                     u.name as user_name, u.id as user_id,
                     w.payment_method, w.transaction_id
-                FROM withdrawals w 
-                JOIN users u ON w.user_id = u.id 
-                ORDER BY w.created_at DESC 
+                FROM withdrawals w
+                JOIN users u ON w.user_id = u.id
+                ORDER BY w.created_at DESC
                 LIMIT 100
             ");
             $data['withdrawals'] = $withdrawals_stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -137,7 +138,7 @@ try {
     <title>Admin Dashboard - Financeiro</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    
+
     <style>
         /* Estilos base (mantidos para consistência se não houver um common.css) */
         :root {
@@ -203,7 +204,7 @@ try {
             font-size: 3rem;
             color: var(--accent-blue);
         }
-        
+
         /* Estilos para lista de usuários com depósitos (similar ao de usuários, mas mais simples) */
         .user-list-grid {
             display: grid;
@@ -256,7 +257,7 @@ try {
             border-color: var(--accent-blue);
             box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.2);
         }
-        
+
         /* Estilos para cards de transação (reutilizados do anterior) */
         .transaction-cards-grid {
             display: grid;
@@ -607,11 +608,11 @@ try {
                 <a href="index.php?page=financeiro" class="back-button"><i class="bi bi-arrow-left"></i> Voltar às Opções</a>
                 <h2>Depósitos por Usuário</h2>
                 <input type="text" id="user-search-input" placeholder="Buscar usuário por nome ou email...">
-                
+
                 <div class="user-list-grid" id="user-list-grid">
                     <?php if (!empty($data['users_with_deposits'])): ?>
                         <?php foreach ($data['users_with_deposits'] as $user): ?>
-                            <a href="index.php?page=financeiro&view=user_deposits&user_id=<?= htmlspecialchars($user['id']) ?>" 
+                            <a href="index.php?page=financeiro&view=user_deposits&user_id=<?= htmlspecialchars($user['id']) ?>"
                                class="user-deposit-card"
                                data-name="<?= htmlspecialchars(strtolower($user['name'])) ?>"
                                data-email="<?= htmlspecialchars(strtolower($user['email'])) ?>">
@@ -631,9 +632,9 @@ try {
             <?php elseif ($view === 'user_deposits'): ?>
                 <a href="index.php?page=financeiro&view=deposits_by_user" class="back-button"><i class="bi bi-arrow-left"></i> Voltar à Lista de Usuários</a>
                 <h2>Depósitos de <?= htmlspecialchars($data['selected_user_name'] ?? 'Usuário Desconhecido') ?></h2>
-                
+
                 <?php if (!empty($data['user_deposits']) && $user_id_selected): // Verifica se há depósitos e se um user_id está selecionado ?>
-                    <button type="button" class="delete-all-deposits-btn" 
+                    <button type="button" class="delete-all-deposits-btn"
                             data-user-id="<?= htmlspecialchars($user_id_selected) ?>"
                             data-user-name="<?= htmlspecialchars($data['selected_user_name'] ?? 'este usuário') ?>"
                             data-delete-type="all_deposits"> <i class="bi bi-trash-fill"></i> Apagar Todos os Depósitos de <?= htmlspecialchars($data['selected_user_name'] ?? 'este usuário') ?>
@@ -642,7 +643,7 @@ try {
 
                 <div class="transaction-cards-grid">
                     <?php if (!empty($data['user_deposits'])): ?>
-                        <?php foreach ($data['user_deposits'] as $transaction): 
+                        <?php foreach ($data['user_deposits'] as $transaction):
                             $transaction_date = date('d/m/Y H:i', strtotime($transaction['created_at']));
                             $status_class = 'status-' . strtolower(str_replace(' ', '-', $transaction['status']));
                         ?>
@@ -662,8 +663,8 @@ try {
                                     <?= htmlspecialchars($transaction['status']) ?>
                                 </span>
                                 <div class="transaction-card-actions">
-                                    <button type="button" class="action-button delete-trigger" 
-                                            data-transaction-id="<?= htmlspecialchars($transaction['id']) ?>" 
+                                    <button type="button" class="action-button delete-trigger"
+                                            data-transaction-id="<?= htmlspecialchars($transaction['id']) ?>"
                                             data-user-id="<?= htmlspecialchars($user_id_selected) ?>"
                                             data-delete-type="single_deposit"> <i class="bi bi-trash"></i> Excluir Depósito
                                     </button>
@@ -681,10 +682,10 @@ try {
             <?php elseif ($view === 'withdrawals'): ?>
                 <a href="index.php?page=financeiro" class="back-button"><i class="bi bi-arrow-left"></i> Voltar às Opções</a>
                 <h2>Solicitações de Saque</h2>
-                
+
                 <div class="transaction-cards-grid">
                     <?php if (!empty($data['withdrawals'])): ?>
-                        <?php foreach ($data['withdrawals'] as $withdrawal): 
+                        <?php foreach ($data['withdrawals'] as $withdrawal):
                             $withdrawal_date = date('d/m/Y H:i', strtotime($withdrawal['created_at']));
                             $status_class = 'status-' . strtolower(str_replace(' ', '-', $withdrawal['status']));
                         ?>
@@ -744,7 +745,7 @@ try {
                     userCards.forEach(card => {
                         const name = card.dataset.name;
                         const email = card.dataset.email;
-                        
+
                         if (name.includes(filter) || email.includes(filter)) {
                             card.style.display = "";
                             foundUsers = true;
