@@ -21,6 +21,8 @@ if (!$user_id) {
 try {
     $update_fields = [];
     $update_values = [];
+    $new_level_id = null; // Para armazenar o novo nível, se for atualizado
+    $new_commission_rate = null; // Para armazenar a nova taxa, se aplicável
 
     // --- Nome ---
     if (isset($_POST['name'])) {
@@ -41,7 +43,6 @@ try {
             header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Email inválido."));
             exit();
         }
-        // VERIFICAÇÃO DE UNICIDADE PARA EMAIL
         $stmt_check = $pdo->prepare("SELECT id, name FROM users WHERE email = ? AND id != ? LIMIT 1");
         $stmt_check->execute([$email, $user_id]);
         if ($existing_user = $stmt_check->fetch(PDO::FETCH_ASSOC)) {
@@ -55,7 +56,6 @@ try {
     // --- Telefone ---
     if (isset($_POST['phone'])) {
         $phone = trim($_POST['phone']);
-        // Se o telefone não for vazio, verifica unicidade
         if (!empty($phone)) {
             $stmt_check = $pdo->prepare("SELECT id, name FROM users WHERE phone = ? AND id != ? LIMIT 1");
             $stmt_check->execute([$phone, $user_id]);
@@ -71,7 +71,6 @@ try {
     // --- CPF/Documento ---
     if (isset($_POST['document'])) {
         $document = trim($_POST['document']);
-        // Se o documento não for vazio, verifica unicidade
         if (!empty($document)) {
             $stmt_check = $pdo->prepare("SELECT id, name FROM users WHERE document = ? AND id != ? LIMIT 1");
             $stmt_check->execute([$document, $user_id]);
@@ -84,29 +83,24 @@ try {
         $update_values[] = empty($document) ? null : $document;
     }
 
-    // --- Username (Caso você adicione um campo para editá-lo no futuro) ---
-    /*
-    if (isset($_POST['username'])) {
-        $username = trim($_POST['username']);
-        if (!empty($username)) {
-            $stmt_check = $pdo->prepare("SELECT id, name FROM users WHERE username = ? AND id != ? LIMIT 1");
-            $stmt_check->execute([$username, $user_id]);
-            if ($existing_user = $stmt_check->fetch(PDO::FETCH_ASSOC)) {
-                header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Nome de usuário já em uso pelo usuário ID " . $existing_user['id'] . " (" . $existing_user['name'] . ")."));
-                exit();
-            }
-        }
-        $update_fields[] = 'username = ?';
-        $update_values[] = empty($username) ? null : $username;
-    }
-    */
-
     // --- XP ---
     if (isset($_POST['xp'])) {
         $xp = filter_input(INPUT_POST, 'xp', FILTER_VALIDATE_INT);
         if ($xp !== false && $xp >= 0) {
             $update_fields[] = 'xp = ?';
             $update_values[] = $xp;
+
+            // Lógica para determinar o novo nível baseado no XP, se aplicável
+            // (Se o XP determina o nível automaticamente e não o admin manualmente)
+            // Se o nível for SEMPRE definido pelo admin, esta parte pode ser removida
+            /*
+            $stmt_level_by_xp = $pdo->prepare("SELECT id, commission_rate FROM referral_levels WHERE min_xp <= ? ORDER BY min_xp DESC LIMIT 1");
+            $stmt_level_by_xp->execute([$xp]);
+            if ($new_level_data_from_xp = $stmt_level_by_xp->fetch(PDO::FETCH_ASSOC)) {
+                $new_level_id = $new_level_data_from_xp['id'];
+                $new_commission_rate = $new_level_data_from_xp['commission_rate'];
+            }
+            */
         } else {
             header("Location: " . $redirect_to . "&status=error&message=" . urlencode("XP inválido: deve ser um número inteiro não negativo."));
             exit();
@@ -115,19 +109,40 @@ try {
 
     // --- Nível (level_id) ---
     if (isset($_POST['level_id'])) {
-        $level_id = filter_input(INPUT_POST, 'level_id', FILTER_VALIDATE_INT);
-        // Opcional: validar se level_id existe na tabela referral_levels
-        // $check_level_stmt = $pdo->prepare("SELECT COUNT(id) FROM referral_levels WHERE id = ?");
-        // $check_level_stmt->execute([$level_id]);
-        // if ($level_id !== false && $level_id > 0 && $check_level_stmt->fetchColumn() > 0) {
-        if ($level_id !== false && $level_id > 0) {
-            $update_fields[] = 'level_id = ?';
-            $update_values[] = $level_id;
+        $potential_new_level_id = filter_input(INPUT_POST, 'level_id', FILTER_VALIDATE_INT);
+        if ($potential_new_level_id !== false && $potential_new_level_id > 0) {
+            // Buscamos a taxa de comissão para o novo nível selecionado
+            $stmt_commission_rate = $pdo->prepare("SELECT commission_rate FROM referral_levels WHERE id = ?");
+            $stmt_commission_rate->execute([$potential_new_level_id]);
+            $fetched_commission_rate = $stmt_commission_rate->fetchColumn();
+
+            if ($fetched_commission_rate !== false) { // Se o nível existe e a taxa foi encontrada
+                $new_level_id = $potential_new_level_id; // Confirma que o novo nível é válido
+                $new_commission_rate = $fetched_commission_rate; // Atribui a taxa encontrada
+
+                $update_fields[] = 'level_id = ?';
+                $update_values[] = $new_level_id;
+
+                // Se a comissão é atrelada ao nível e o nível foi alterado:
+                $update_fields[] = 'commission_rate = ?';
+                $update_values[] = $new_commission_rate;
+
+            } else {
+                header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Nível selecionado não encontrado na base de dados."));
+                exit();
+            }
         } else {
             header("Location: " . $redirect_to . "&status=error&message=" . urlencode("ID de nível inválido."));
             exit();
         }
     }
+
+    // Se o XP foi atualizado, mas o nível não foi alterado manualmente,
+    // e se a comissão_rate precisa ser atualizada APENAS se o nível mudar (e o nível é guiado pelo XP),
+    // esta lógica precisaria ser refinada.
+    // Pelo que entendi, a commission_rate é sempre ligada ao level_id que o admin *define*.
+    // Portanto, o bloco acima 'if (isset($_POST['level_id']))' já lida com isso.
+
 
     if (empty($update_fields)) {
         header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Nenhum campo para atualizar."));
