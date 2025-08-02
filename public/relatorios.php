@@ -177,10 +177,10 @@ $new_users_in_period = $new_users_count_stmt->fetchColumn();
 $total_registered_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 
 // Usuários com Depósitos Pagos/Aprovados (ajustado para 'APPROVED')
-$users_with_approved_deposits_count = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE status = 'APPROVED'")->fetchColumn();
+$users_with_approved_deposits_count = $pdo->query("SELECT COUNT(id) FROM transactions WHERE status = 'APPROVED'")->fetchColumn();
 
 // Usuários com Depósitos Pendentes (apenas usuários distintos com status 'PENDING' em algum momento)
-$users_with_pending_deposits_count = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE status = 'PENDING'")->fetchColumn();
+$users_with_pending_deposits_count = $pdo->query("SELECT COUNT(id) FROM transactions WHERE status = 'PENDING'")->fetchColumn();
 
 // Usuários que se cadastraram mas não depositaram (usuários sem NENHUM depósito, de qualquer status ou tipo)
 // A query mais robusta para isso é encontrar usuários cujos IDs NÃO EXISTAM na tabela de transações
