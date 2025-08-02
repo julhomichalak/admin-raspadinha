@@ -8,27 +8,24 @@
 date_default_timezone_set('America/Sao_Paulo');
 
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
-
-// Define a página atual para o menu de navegação do sidebar.
 $page = 'dashboard';
 
-// --- Lógica da Função Auxiliar (idealmente em um arquivo comum como 'includes/helpers.php') ---
-// Para este exemplo, a função foi mantida aqui, mas considere movê-la.
+// --- Lógica da Função Auxiliar ---
 function get_period_query_parts($param_name, $date_column = 'created_at', $default_period = 'today') {
-    $period = $_GET[$param_name] ?? $default_period; // O padrão agora é 'today' para a dashboard
+    $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
     $end_date = $_GET[$param_name . '_end'] ?? null;
-
     $params = [];
-    $where_clause = ""; // Inicializa vazio para controle
+    $where_clause = "";
     $label = "Hoje";
 
+    // ... (O corpo da função get_period_query_parts permanece o mesmo) ...
     switch ($period) {
         case 'today':
             $where_clause = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
             $label = "Hoje";
             break;
-        case 'week': // Manter 'week' e 'month' caso você mude de ideia ou para links externos.
+        case 'week':
             $where_clause = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('week', CURRENT_TIMESTAMP) + INTERVAL '1 week')";
             $label = "Esta Semana";
             break;
@@ -42,18 +39,17 @@ function get_period_query_parts($param_name, $date_column = 'created_at', $defau
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
             } else {
-                // Fallback para 'today' se 'custom' for selecionado sem datas válidas
                 $period = 'today';
                 $where_clause = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
                 $label = "Hoje";
             }
             break;
-        case 'all_time': // Adicionado 'all_time' como opção explícita
+        case 'all_time':
             $where_clause = "";
             $params = [];
             $label = "Todo o Período";
             break;
-        default: // Em caso de valor inválido no GET, reverte para o padrão do card (hoje ou all_time)
+        default:
             $period = $default_period;
             if ($default_period == 'today') {
                  $where_clause = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
@@ -70,45 +66,56 @@ function get_period_query_parts($param_name, $date_column = 'created_at', $defau
 // --- Executa as consultas específicas do dashboard ---
 global $pdo;
 
-// O filtro principal para a dashboard, que agora é "Hoje" por padrão
-$today_filter = get_period_query_parts('dashboard_period', 'created_at', 'today'); // 'created_at' como coluna padrão
-$today_where = $today_filter['where'] ? "WHERE {$today_filter['where']}" : "";
+// Filtro padrão para a dashboard ("Hoje")
+$today_filter = get_period_query_parts('dashboard_period', 'created_at', 'today');
 $today_params = $today_filter['params'];
 
-// --- Estatísticas que SEMPRE são "Todos os Tempos" ---
-// 1. Total de Usuários Cadastrados (todos os tempos)
-$total_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
+// --- ✨ LÓGICA DE CONSULTA CORRIGIDA ✨ ---
 
-// 2. Total de Afiliados Cadastrados (todos os tempos)
+// Função auxiliar para montar a cláusula WHERE de forma segura
+function build_where_clause($base_conditions, $date_filter) {
+    $conditions = $base_conditions;
+    if (!empty($date_filter['where'])) {
+        $conditions[] = $date_filter['where'];
+    }
+    return 'WHERE ' . implode(' AND ', $conditions);
+}
+
+// --- Estatísticas que SEMPRE são "Todos os Tempos" ---
+$total_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 $total_affiliates = $pdo->query("SELECT COUNT(id) FROM users WHERE referrer_id IS NOT NULL")->fetchColumn();
 
-
-// --- Estatísticas que são do "Dia Atual" (padrão) ---
+// --- Estatísticas do DIA ATUAL ---
 
 // 1. Novos Usuários NO DIA ATUAL
-$new_users_stmt = $pdo->prepare("SELECT COUNT(id) FROM users {$today_where}");
+$new_users_where = build_where_clause([], $today_filter);
+$new_users_stmt = $pdo->prepare("SELECT COUNT(id) FROM users {$new_users_where}");
 $new_users_stmt->execute($today_params);
 $dashboard_new_users = $new_users_stmt->fetchColumn();
 
 // 2. Valor Total de Depósitos Aprovados NO DIA ATUAL
-$total_deposits_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions {$today_where} AND status = 'APPROVED'");
+$approved_deposits_where = build_where_clause(["status = 'APPROVED'", "amount > 0"], $today_filter);
+$total_deposits_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions {$approved_deposits_where}");
 $total_deposits_amount_stmt->execute($today_params);
 $dashboard_total_deposits = $total_deposits_amount_stmt->fetchColumn();
 
 // 3. Número de Depósitos Aprovados NO DIA ATUAL
-$count_approved_deposits_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions {$today_where} AND status = 'APPROVED'");
+// A cláusula WHERE é a mesma da consulta anterior
+$count_approved_deposits_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions {$approved_deposits_where}");
 $count_approved_deposits_stmt->execute($today_params);
 $dashboard_approved_deposits_count = $count_approved_deposits_stmt->fetchColumn();
 
 // 4. Número de Depósitos Pendentes NO DIA ATUAL
-$count_pending_deposits_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions {$today_where} AND status = 'PENDING'");
+$pending_deposits_where = build_where_clause(["status = 'PENDING'", "amount > 0"], $today_filter);
+$count_pending_deposits_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions {$pending_deposits_where}");
 $count_pending_deposits_stmt->execute($today_params);
 $dashboard_pending_deposits_count = $count_pending_deposits_stmt->fetchColumn();
 
 // 5. Valor Total de Saques Aprovados NO DIA ATUAL
-$total_withdrawals_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions {$today_where} AND status = 'APPROVED' AND amount < 0");
+$approved_withdrawals_where = build_where_clause(["status = 'APPROVED'", "amount < 0"], $today_filter);
+$total_withdrawals_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions {$approved_withdrawals_where}");
 $total_withdrawals_amount_stmt->execute($today_params);
-$dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()); // Usar abs para valor positivo
+$dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn());
 
 ?>
 <!DOCTYPE html>
@@ -117,19 +124,18 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard - Resumo Geral</title>
-
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        /* Variáveis CSS globais */
+        /* O seu CSS permanece o mesmo */
         :root {
             --bg-dark: #0D1117; --bg-light: #161B22; --border-color: #30363D;
             --text-primary: #c9d1d9; --text-secondary: #8b949e;
             --accent-blue: #58A6FF; --accent-green: #3FB950;
             --accent-red: #E24C4C;
             --accent-yellow: #FFC107;
-            --card-user-bg: #22364c; /* Um tom de azul para cards de usuário */
-            --card-finance-bg: #2a3a22; /* Um tom de verde para cards financeiros */
+            --card-user-bg: #22364c;
+            --card-finance-bg: #2a3a22;
         }
         * { box-sizing: border-box; }
         body { font-family: 'Inter', sans-serif; margin: 0; background-color: var(--bg-dark); color: var(--text-primary); }
@@ -149,15 +155,12 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
         .main-content { overflow-y: auto; }
         h1, h2 { font-weight: 600; }
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
-
-        /* Estilos dos Cards de Resumo */
         .summary-cards-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
             gap: 1.5rem;
             margin-bottom: 2rem;
         }
-
         .summary-card {
             background-color: var(--bg-light);
             padding: 1.5rem;
@@ -167,20 +170,17 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            min-height: 150px; /* Garante altura mínima para alinhamento */
+            min-height: 150px;
             transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
-            position: relative; /* Para o link de "Ver Mais" */
+            position: relative;
         }
         .summary-card:hover {
             transform: translateY(-5px);
             box-shadow: 0 8px 20px rgba(0,0,0,0.2);
         }
-
         .summary-card.users-card { background-color: var(--card-user-bg); }
         .summary-card.finance-card { background-color: var(--card-finance-bg); }
-        .summary-card.default-card { background-color: var(--bg-light); } /* Para o card de Relatórios Detalhados */
-
-
+        .summary-card.default-card { background-color: var(--bg-light); }
         .summary-card-title {
             display: flex;
             align-items: center;
@@ -188,17 +188,11 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
             color: var(--text-secondary);
             font-size: 1.1rem;
             margin-bottom: 0.5rem;
-            /* Removido `justify-content: space-between;` pois não haverá filtros aqui */
         }
-        .summary-card-title i {
-            font-size: 1.5rem;
-            color: var(--accent-blue); /* Ícone padrão */
-        }
-        .summary-card.users-card .summary-card-title i { color: #87CEEB; /* Azul claro para usuários */ }
-        .summary-card.finance-card .summary-card-title i { color: #ADFF2F; /* Verde amarelado para finanças */ }
+        .summary-card-title i { font-size: 1.5rem; color: var(--accent-blue); }
+        .summary-card.users-card .summary-card-title i { color: #87CEEB; }
+        .summary-card.finance-card .summary-card-title i { color: #ADFF2F; }
         .summary-card.default-card .summary-card-title i { color: var(--accent-blue); }
-
-
         .summary-card-value {
             font-size: 2.8rem;
             font-weight: 700;
@@ -208,13 +202,11 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
         }
         .summary-card-value.money { color: var(--accent-green); }
         .summary-card-value.negative { color: var(--accent-red); }
-
         .summary-card-details {
             font-size: 0.9rem;
             color: var(--text-secondary);
-            margin-top: auto; /* Empurra para o fundo */
+            margin-top: auto;
         }
-
         .summary-card-link {
             display: block;
             text-align: right;
@@ -225,17 +217,8 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
             font-weight: 600;
             transition: color 0.2s;
         }
-        .summary-card-link:hover {
-            color: #4a90e2;
-            text-decoration: underline;
-        }
-        .summary-card-link i {
-            margin-left: 0.5rem;
-            font-size: 0.8rem;
-        }
-
-        /* Removi completamente a classe .card-filter e seus sub-estilos,
-           já que não haverá mais filtros embutidos nos cards da dashboard. */
+        .summary-card-link:hover { color: #4a90e2; text-decoration: underline; }
+        .summary-card-link i { margin-left: 0.5rem; font-size: 0.8rem; }
     </style>
 </head>
 <body>
@@ -270,9 +253,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                         <span>Total de Usuários</span>
                     </div>
                     <p class="summary-card-value"><?= number_format($total_users, 0, ',', '.') ?></p>
-                    <p class="summary-card-details">
-                        Usuários cadastrados no sistema (todos os tempos).
-                    </p>
+                    <p class="summary-card-details">Usuários cadastrados no sistema (todos os tempos).</p>
                     <a href="index.php?page=usuarios" class="summary-card-link">Ver Todos os Usuários <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
@@ -282,9 +263,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                         <span>Novos Usuários</span>
                     </div>
                     <p class="summary-card-value"><?= number_format($dashboard_new_users, 0, ',', '.') ?></p>
-                    <p class="summary-card-details">
-                        Novos usuários cadastrados hoje.
-                    </p>
+                    <p class="summary-card-details">Novos usuários cadastrados hoje.</p>
                     <a href="index.php?page=relatorios&new_users_period=today" class="summary-card-link">Ver Relatórios de Usuários <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
@@ -294,9 +273,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                         <span>Depósitos Aprovados</span>
                     </div>
                     <p class="summary-card-value money">R$ <?= number_format($dashboard_total_deposits, 2, ',', '.') ?></p>
-                    <p class="summary-card-details">
-                        <?= number_format($dashboard_approved_deposits_count, 0, ',', '.') ?> depósitos aprovados hoje.
-                    </p>
+                    <p class="summary-card-details"><?= number_format($dashboard_approved_deposits_count, 0, ',', '.') ?> depósitos aprovados hoje.</p>
                     <a href="index.php?page=relatorios&deposits_detail_page=1&all_deposits_detail_period=today&deposit_detail_status_filter=approved" class="summary-card-link">Ver Detalhes Financeiros <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
@@ -306,9 +283,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                         <span>Saques Aprovados</span>
                     </div>
                     <p class="summary-card-value negative">R$ <?= number_format($dashboard_total_withdrawals, 2, ',', '.') ?></p>
-                    <p class="summary-card-details">
-                        Total de saques aprovados hoje.
-                    </p>
+                    <p class="summary-card-details">Total de saques aprovados hoje.</p>
                     <a href="index.php?page=financeiro&approved_withdrawals_period=today" class="summary-card-link">Gerenciar Saques <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
@@ -318,9 +293,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                         <span>Depósitos Pendentes</span>
                     </div>
                     <p class="summary-card-value" style="color: var(--accent-yellow);"><?= number_format($dashboard_pending_deposits_count, 0, ',', '.') ?></p>
-                    <p class="summary-card-details">
-                        Transações de depósito aguardando aprovação hoje.
-                    </p>
+                    <p class="summary-card-details">Transações de depósito aguardando aprovação hoje.</p>
                     <a href="index.php?page=relatorios&deposits_detail_page=1&all_deposits_detail_period=today&deposit_detail_status_filter=pending" class="summary-card-link">Revisar Depósitos <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
@@ -330,9 +303,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                         <span>Total de Afiliados</span>
                     </div>
                     <p class="summary-card-value"><?= number_format($total_affiliates, 0, ',', '.') ?></p>
-                    <p class="summary-card-details">
-                        Usuários que indicaram outros usuários para a plataforma.
-                    </p>
+                    <p class="summary-card-details">Usuários que indicaram outros usuários para a plataforma.</p>
                     <a href="index.php?page=relatorios" class="summary-card-link">Ver Relatórios de Afiliados <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
@@ -342,22 +313,11 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                         <span>Relatórios Detalhados</span>
                     </div>
                     <p class="summary-card-value" style="font-size: 1.8rem;">Análises Completas</p>
-                    <p class="summary-card-details">
-                        Acesse métricas avançadas e visualize tendências do sistema.
-                    </p>
+                    <p class="summary-card-details">Acesse métricas avançadas e visualize tendências do sistema.</p>
                     <a href="index.php?page=relatorios" class="summary-card-link">Ir para Relatórios <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
-
             </div>
         </main>
     </div>
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            // Não há mais necessidade do Flatpickr nem de lógica de filtro de data aqui,
-            // pois todos os filtros foram removidos dos cards.
-            // A página de dashboard agora mostra um "instantâneo" do dia atual.
-            // Para filtros, o usuário é direcionado para as páginas específicas.
-        });
-    </script>
 </body>
 </html>
