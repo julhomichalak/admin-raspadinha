@@ -297,7 +297,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                     <p class="summary-card-details">
                         <?= number_format($dashboard_approved_deposits_count, 0, ',', '.') ?> depósitos aprovados hoje.
                     </p>
-                    <a href="index.php?page=financeiro&deposits_revenue_period=today" class="summary-card-link">Ver Detalhes Financeiros <i class="bi bi-arrow-right-circle"></i></a>
+                    <a href="index.php?page=relatorios&deposits_detail_page=1&all_deposits_detail_period=today" class="summary-card-link">Ver Detalhes Financeiros <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
                 <div class="summary-card finance-card">
@@ -321,7 +321,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                     <p class="summary-card-details">
                         Transações de depósito aguardando aprovação hoje.
                     </p>
-                    <a href="index.php?page=financeiro&all_deposits_detail_period=today&deposit_detail_status_filter=pending" class="summary-card-link">Revisar Depósitos <i class="bi bi-arrow-right-circle"></i></a>
+                    <a href="index.php?page=relatorios&deposits_detail_page=1&deposit_detail_status_filter=pending&all_deposits_detail_period=today" class="summary-card-link">Revisar Depósitos <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
                 <div class="summary-card users-card">
