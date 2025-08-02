@@ -714,7 +714,7 @@ if (isset($_GET['status'])) {
 
             <div class="details-card-section">
                 <h3><i class="bi bi-person-circle"></i> Informações Principais</h3>
-                <form method="POST" action="actions/update_user_profile.php" class="edit-form-grid">
+                <form method="POST" action="/update_user_profile.php" class="edit-form-grid">
                     <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['id']) ?>">
                     <input type="hidden" name="redirect_to" value="user_details.php?id=<?= htmlspecialchars($user['id']) ?>">
 
@@ -1109,7 +1109,7 @@ if (isset($_GET['status'])) {
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = 'actions/manage_user.php';
+                        form.action = '/manage_user.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
@@ -1149,7 +1149,7 @@ if (isset($_GET['status'])) {
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = 'actions/manage_user.php';
+                        form.action = '/manage_user.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
