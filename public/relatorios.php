@@ -10,9 +10,7 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'relatorios'; // Define a página atual para o menu de navegação lateral
 
 // --- Funções Auxiliares para Filtros de Período ---
-// Corrigido: get_period_query_parts agora aceita um prefixo para a coluna de data,
-// para evitar ambiguidade em JOINs.
-function get_period_query_parts($param_name, $default_period = 'all_time', $date_column_full = 'created_at') { // Renomeado para $date_column_full
+function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
     $end_date = $_GET[$param_name . '_end'] ?? null;
@@ -23,20 +21,20 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
 
     switch ($period) {
         case 'today':
-            $where_condition = "{$date_column_full} >= CURRENT_DATE AND {$date_column_full} < (CURRENT_DATE + INTERVAL '1 day')";
+            $where_condition = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
             $label = "Hoje";
             break;
         case 'week':
-            $where_condition = "{$date_column_full} >= date_trunc('week', CURRENT_TIMESTAMP) AND {$date_column_full} < (date_trunc('week', CURRENT_TIMESTAMP) + INTERVAL '1 week')";
+            $where_condition = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('week', CURRENT_TIMESTAMP) + INTERVAL '1 week')";
             $label = "Esta Semana";
             break;
         case 'month':
-            $where_condition = "{$date_column_full} >= date_trunc('month', CURRENT_TIMESTAMP) AND {$date_column_full} < (date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month')";
+            $where_condition = "{$date_column} >= date_trunc('month', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month')";
             $label = "Este Mês";
             break;
         case 'custom':
             if ($start_date && $end_date) {
-                $where_condition = "DATE({$date_column_full}) BETWEEN ? AND ?";
+                $where_condition = "DATE({$date_column}) BETWEEN ? AND ?";
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
             } else {
@@ -50,7 +48,7 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
             $label = "Todo o Período";
             break;
         case 'until_today':
-            $where_condition = "{$date_column_full} <= (CURRENT_DATE + INTERVAL '1 day' - INTERVAL '1 second')";
+            $where_condition = "{$date_column} <= (CURRENT_DATE + INTERVAL '1 day' - INTERVAL '1 second')";
             $label = "Até Hoje";
             break;
         case 'all_including_future':
@@ -66,26 +64,10 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
     return ['condition' => $where_condition, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
-// --- Paginação Helper ---
-function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
-    $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
-    $total_pages = ceil($total_records / $records_per_page);
-    if ($total_pages == 0) $total_pages = 1;
-
-    if ($current_page > $total_pages) $current_page = $total_pages;
-    if ($current_page < 1) $current_page = 1;
-
-    $offset = ($current_page - 1) * $records_per_page;
-
-    return ['current_page' => $current_page, 'total_pages' => $total_pages, 'offset' => $offset];
-}
-
-
 // --- Lógica de Carregamento de Dados para Relatórios ---
 global $pdo;
 
 // Filtros para Faturamento (Depósitos Aprovados)
-// Corrigido: Passando 'created_at' sem prefixo de tabela, pois aqui é uma tabela única.
 $deposits_revenue_filter = get_period_query_parts('deposits_revenue_period', 'today', 'created_at');
 $deposits_revenue_where = $deposits_revenue_filter['condition'] ? "AND ({$deposits_revenue_filter['condition']})" : "";
 
@@ -99,9 +81,6 @@ $current_period_revenue = $current_revenue_stmt->fetchColumn();
 
 
 // Filtros para Saques Aprovados
-// Corrigido: Passando 'created_at' sem prefixo de tabela, se a query for na tabela 'transactions'
-// ou com prefixo 'w.created_at' se for na tabela 'withdrawals'.
-// Mantenho a premissa de que saques estão em 'transactions' por amount < 0.
 $approved_withdrawals_filter = get_period_query_parts('approved_withdrawals_period', 'today', 'created_at');
 $approved_withdrawals_where = $approved_withdrawals_filter['condition'] ? "AND ({$approved_withdrawals_filter['condition']})" : "";
 
@@ -115,10 +94,10 @@ $current_approved_withdrawals_stmt->execute($approved_withdrawals_filter['params
 $current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->fetchColumn());
 
 
-// NOVO: Lógica para o card de Detalhes de Depósitos (APROVADOS OU PENDENTES)
-// Corrigido: Passando 't.created_at' para evitar ambiguidade, pois há JOIN com 'users'.
+// Lógica para o card de Detalhes de Depósitos (APROVADOS OU PENDENTES)
 $selected_deposit_status_detail = $_GET['deposit_detail_status_filter'] ?? 'all';
-$all_deposits_detail_filter = get_period_query_parts('all_deposits_detail_period', 'until_today', 't.created_at'); // <--- CORREÇÃO AQUI
+// CORRIGIDO: Passando 't.created_at' para evitar ambiguidade.
+$all_deposits_detail_filter = get_period_query_parts('all_deposits_detail_period', 'until_today', 't.created_at');
 
 $deposit_detail_status_condition = "";
 $deposit_detail_status_label = "Aprovados e Pendentes";
@@ -152,7 +131,7 @@ $total_deposits_detail_count_stmt->execute($all_deposits_detail_filter['params']
 $total_deposits_detail = $total_deposits_detail_count_stmt->fetchColumn();
 
 // Paginação para o card de detalhes de depósitos
-$limit_deposits_detail_results = 5; // Limite menor para a lista no card
+$limit_deposits_detail_results = 5;
 $deposits_detail_pagination = get_pagination_params($total_deposits_detail, $limit_deposits_detail_results, 'deposits_detail_page');
 
 // Busca as transações para o card de detalhes de depósitos
@@ -169,9 +148,49 @@ $deposits_detail_stmt->execute($all_deposits_detail_filter['params']);
 $deposits_detail_results = $deposits_detail_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
-// --- Dados para Gráfico de Novos Usuários (Mantido do código original) ---
-// Corrigido: Passando 'created_at' com prefixo 'u.created_at' para evitar ambiguidade na query original.
-$users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN u.created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN u.created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users u"); // <--- CORREÇÃO AQUI
+// --- NOVO: Dados para o Card de Estatísticas de Usuários ---
+
+// Filtros para Novos Usuários
+// Corrigido: Passando 'u.created_at' para evitar ambiguidade.
+$new_users_filter = get_period_query_parts('new_users_period', 'today', 'u.created_at');
+$new_users_where = $new_users_filter['condition'] ? "AND ({$new_users_filter['condition']})" : "";
+
+// Contagem de Novos Usuários no Período
+$new_users_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM users u WHERE 1=1 {$new_users_where}");
+$new_users_count_stmt->execute($new_users_filter['params']);
+$new_users_in_period = $new_users_count_stmt->fetchColumn();
+
+// Total de Usuários Cadastrados (geral)
+$total_registered_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
+
+// Usuários com Depósitos (aprovados ou pendentes)
+$users_with_deposits_stmt = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE amount > 0 AND (status = 'APPROVED' OR status = 'PENDING')")->fetchColumn();
+
+// Usuários com Depósitos Pendentes
+$users_with_pending_deposits_stmt = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE amount > 0 AND status = 'PENDING'")->fetchColumn();
+
+// Usuários que se cadastraram mas não depositaram (usuários sem nenhuma transação > 0)
+// Ajustado para um LEFT JOIN para ser mais preciso
+$users_no_deposits_stmt = $pdo->query("
+    SELECT COUNT(u.id)
+    FROM users u
+    LEFT JOIN (SELECT DISTINCT user_id FROM transactions WHERE amount > 0 AND (status = 'APPROVED' OR status = 'PENDING')) AS deposited_users
+    ON u.id = deposited_users.user_id
+    WHERE deposited_users.user_id IS NULL
+")->fetchColumn();
+
+// Usuários Bloqueados
+$blocked_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE is_blocked = TRUE")->fetchColumn();
+
+// Usuários Administradores (Assumindo que admins têm um 'is_admin' TRUE ou um 'role' de admin)
+// Ajuste esta consulta se a lógica de admin for diferente na sua tabela 'users'
+$admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE is_admin = TRUE")->fetchColumn();
+// Se não tiver is_admin, remova esta linha ou use: // $admin_users_count = 'N/A';
+
+
+// --- Dados para Gráfico de Novos Usuários no Mês (Original) ---
+// CORRIGIDO: Passando 'u.created_at' para evitar ambiguidade.
+$users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN u.created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN u.created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users u");
 $stats_users = $users_stats_stmt->fetch(PDO::FETCH_ASSOC);
 $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users_today'];
 
@@ -197,6 +216,8 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             --accent-blue: #58A6FF; --accent-green: #3FB950;
             --accent-red: #E24C4C;
             --accent-yellow: #FFC107;
+            --user-blue: #00BFFF; /* Um azul para stats de usuário */
+            --user-green: #6EEB83; /* Um verde mais claro */
         }
 
         * { box-sizing: border-box; }
@@ -219,13 +240,14 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         h1, h2 { font-weight: 600; }
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
 
-        /* Estilos de Card genéricos para relatórios */
+        /* Estilos de Cards para Relatórios */
         .report-grid-area {
             display: grid;
             grid-template-areas:
-                "total_revenue      faturamento_period  saques_aprovados"
-                "detail_deposits    detail_deposits     chart_users";
-            grid-template-columns: 1fr 1fr 1fr;
+                "total_revenue       faturamento_period  saques_aprovados"
+                "deposits_details    deposits_details    users_stats"
+                "deposits_details    deposits_details    users_chart"; /* Novo layout */
+            grid-template-columns: 1.5fr 1fr 1fr; /* Coluna da esquerda maior */
             gap: 1.5rem;
             margin-bottom: 2rem;
         }
@@ -234,25 +256,19 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .report-card.total-revenue { grid-area: total_revenue; }
         .report-card.faturamento-period { grid-area: faturamento_period; }
         .report-card.saques-aprovados { grid-area: saques_aprovados; }
-        .report-card.deposits-details { grid-area: detail_deposits; } /* Novo card de detalhes */
-        .chart-container.users-chart { grid-area: chart_users; }
+        .report-card.deposits-details { grid-area: deposits_details; } /* Novo card de detalhes */
+        .report-card.users-stats { grid-area: users_stats; } /* Novo card de estatísticas de usuário */
+        .chart-container.users-chart { grid-area: users_chart; } /* Gráfico de usuários */
 
-        /* Torna o card de detalhes de depósito maior */
-        .report-card.deposits-details {
-            display: flex;
-            flex-direction: column;
-            width: 100%; /* Ocupa a largura total da área designada */
-            min-height: 400px; /* Altura mínima para conter a tabela */
-            overflow: hidden; /* Garante que o conteúdo dentro do card não vaze */
-        }
         /* Responsividade para a grid de relatórios */
         @media (max-width: 1200px) {
             .report-grid-area {
                 grid-template-areas:
-                    "total_revenue       faturamento_period"
-                    "saques_aprovados    saques_aprovados" /* Saques em linha separada */
-                    "detail_deposits     detail_deposits"
-                    "chart_users         chart_users";
+                    "total_revenue      faturamento_period"
+                    "saques_aprovados   saques_aprovados" /* Saques em linha separada */
+                    "deposits_details   deposits_details"
+                    "users_stats        users_stats"
+                    "users_chart        users_chart";
                 grid-template-columns: 1fr 1fr;
             }
         }
@@ -262,8 +278,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     "total_revenue"
                     "faturamento_period"
                     "saques_aprovados"
-                    "detail_deposits"
-                    "chart_users";
+                    "deposits_details"
+                    "users_stats"
+                    "users_chart";
                 grid-template-columns: 1fr;
             }
         }
@@ -288,28 +305,28 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             border-bottom: 1px dashed var(--border-color);
             padding-bottom: 0.8rem;
             width: 100%;
-            justify-content: space-between; /* Para o filtro */
+            justify-content: space-between;
         }
-        .report-card-title.with-subfilter { /* Para títulos com filtros extras */
+        .report-card-title.with-subfilter {
             flex-direction: column;
             align-items: flex-start;
-            gap: 5px; /* Reduz gap para subfiltro */
+            gap: 5px;
         }
         .report-card-value {
             font-size: 2.5rem;
             font-weight: 700;
-            color: var(--accent-green); /* Verde para faturamento/depósitos */
+            color: var(--accent-green);
             margin-bottom: 0.5rem;
         }
         .report-card-value.red {
-             color: var(--accent-red); /* Vermelho para saques */
+             color: var(--accent-red);
         }
         .report-card-details {
             font-size: 0.9rem;
             color: var(--text-secondary);
         }
 
-        /* Estilos dos filtros de período (copiados) */
+        /* Estilos dos filtros de período */
         .card-filter {
             display: flex;
             gap: 5px;
@@ -335,14 +352,14 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             color: #fff;
             font-weight: 600;
         }
-        /* NOVO: Estilo para o seletor de status do depósito (reutiliza .card-filter) */
+        /* Estilo para o seletor de status do depósito (reutiliza .card-filter) */
         .status-select-filter {
             display: flex;
-            gap: 5px; /* Espaçamento entre os botões */
+            gap: 5px;
             background-color: var(--bg-dark);
             padding: 4px;
             border-radius: 6px;
-            margin-top: 5px; /* Pequeno espaçamento da linha de título */
+            margin-top: 5px;
             width: fit-content;
         }
         .status-select-filter a {
@@ -364,8 +381,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             font-weight: 600;
         }
 
-
-        /* Estilos Flatpickr (copiados) */
+        /* Estilos Flatpickr */
         .flatpickr-calendar { background: #161B22; border-color: var(--border-color); border-radius: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); color: var(--text-primary); }
         .flatpickr-months .flatpickr-month, .flatpickr-current-month { color: inherit; fill: var(--text-primary); }
         .flatpickr-weekday { color: var(--accent-blue); }
@@ -383,24 +399,22 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             border: 1px solid var(--border-color);
             margin-bottom: 2rem;
             text-align: center;
-            /* Controla o tamanho do gráfico, mantendo-o responsivo */
             max-width: 400px; /* Reduzindo o max-width */
             width: 100%;
-            margin-left: auto; /* Centraliza */
-            margin-right: auto; /* Centraliza */
+            margin-left: auto;
+            margin-right: auto;
         }
-        .chart-container.users-chart h2 { /* Título do gráfico */
+        .chart-container.users-chart h2 {
             font-size: 1.3rem;
             color: var(--text-primary);
             margin-bottom: 1.5rem;
             border-bottom: 1px dashed var(--border-color);
             padding-bottom: 0.8rem;
         }
-        /* Contêiner do Canvas dentro do card para controlar o tamanho */
         .chart-canvas-wrapper {
             width: 100%;
-            height: 0; /* truque para proporção */
-            padding-bottom: 100%; /* Mantém a proporção 1:1 */
+            height: 0;
+            padding-bottom: 100%;
             position: relative;
         }
         .chart-canvas-wrapper canvas {
@@ -412,25 +426,15 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         /* Estilos para Tabela de Transações no Card de Detalhes de Depósitos */
         .deposits-detail-table-wrapper {
             margin-top: 1rem;
-            flex-grow: 1; /* Permite que a tabela ocupe o espaço restante no card */
-            overflow-y: auto; /* Adiciona scroll se a tabela for muito longa */
-            max-height: 250px; /* Limita a altura para o scroll */
-            padding-right: 5px; /* Espaço para a barra de scroll */
+            flex-grow: 1;
+            overflow-y: auto;
+            max-height: 250px;
+            padding-right: 5px;
         }
-        .deposits-detail-table-wrapper::-webkit-scrollbar {
-            width: 8px;
-        }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-track {
-            background: var(--bg-dark);
-            border-radius: 10px;
-        }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb {
-            background: var(--border-color);
-            border-radius: 10px;
-        }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb:hover {
-            background: var(--text-secondary);
-        }
+        .deposits-detail-table-wrapper::-webkit-scrollbar { width: 8px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-track { background: var(--bg-dark); border-radius: 10px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 10px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
 
         .deposits-detail-table {
             width: 100%;
@@ -441,33 +445,23 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .deposits-detail-table th, .deposits-detail-table td {
             padding: 8px 10px;
             border-bottom: 1px solid var(--border-color);
-            white-space: nowrap; /* Evita quebra de linha em colunas pequenas */
+            white-space: nowrap;
         }
-        .deposits-detail-table thead tr {
-            background-color: var(--bg-dark);
-        }
+        .deposits-detail-table thead tr { background-color: var(--bg-dark); }
         .deposits-detail-table th {
             color: var(--text-secondary);
             font-weight: 600;
             text-transform: uppercase;
         }
-        .deposits-detail-table tbody tr:hover {
-            background-color: #2a3038;
-        }
-        .deposits-detail-table tbody tr:last-child td {
-            border-bottom: none;
-        }
-        .deposits-detail-table .status-cell { /* Reutiliza estilo de status */
-            font-size: 0.75rem;
-        }
+        .deposits-detail-table tbody tr:hover { background-color: #2a3038; }
+        .deposits-detail-table tbody tr:last-child td { border-bottom: none; }
+        .deposits-detail-table .status-cell { font-size: 0.75rem; }
         .deposits-detail-table .user-link {
             color: var(--accent-blue);
             text-decoration: none;
             transition: color 0.2s;
         }
-        .deposits-detail-table .user-link:hover {
-            text-decoration: underline;
-        }
+        .deposits-detail-table .user-link:hover { text-decoration: underline; }
 
         /* Paginação específica para a tabela de detalhes de depósito */
         .deposits-detail-pagination {
@@ -489,31 +483,76 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             font-weight: 500;
             border: 1px solid var(--border-color);
         }
-        .deposits-detail-pagination a:hover {
-            background-color: #2a3038;
+        .deposits-detail-pagination a:hover { background-color: #2a3038; color: var(--text-primary); }
+        .deposits-detail-pagination span.current-page { background-color: var(--accent-blue); color: #fff; border-color: var(--accent-blue); font-weight: 600; }
+        .deposits-detail-pagination span.disabled { opacity: 0.5; cursor: not-allowed; }
+        .no-deposits-detail-found { text-align: center; color: var(--text-secondary); padding: 20px; font-style: italic; }
+
+        /* NOVO CARD: Estatísticas de Usuários */
+        .user-stats-card {
+            background-color: var(--bg-light);
+            padding: 1.5rem;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+        }
+        .user-stats-card h3 {
+            font-size: 1.3rem;
             color: var(--text-primary);
+            margin-bottom: 1.5rem;
+            border-bottom: 1px dashed var(--border-color);
+            padding-bottom: 0.8rem;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            justify-content: space-between;
         }
-        .deposits-detail-pagination span.current-page {
-            background-color: var(--accent-blue);
-            color: #fff;
-            border-color: var(--accent-blue);
-            font-weight: 600;
+        .user-stats-card-metrics {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); /* 2 colunas em telas pequenas */
+            gap: 0.8rem;
+            width: 100%;
+            margin-bottom: 1rem;
         }
-        .deposits-detail-pagination span.disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
+        .user-stats-metric-item {
+            background-color: var(--bg-dark);
+            padding: 0.8rem 1rem;
+            border-radius: 6px;
+            border: 1px solid var(--border-color);
         }
-        /* Para o caso de "nenhum depósito encontrado" */
-        .no-deposits-detail-found {
-            text-align: center;
+        .user-stats-metric-item strong {
+            display: block;
+            font-size: 0.9rem;
             color: var(--text-secondary);
-            padding: 20px;
-            font-style: italic;
+            margin-bottom: 0.2rem;
         }
+        .user-stats-metric-item span {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--user-blue); /* Cor para os números */
+        }
+        .user-stats-metric-item.green span { color: var(--user-green); }
+        .user-stats-metric-item.red span { color: var(--accent-red); }
+        .user-stats-metric-item.yellow span { color: var(--accent-yellow); }
+        .user-stats-metric-item.highlight span { color: var(--accent-green); }
 
-
-        /* Futuro: Tabela de Saques Pendentes / Detalhes de Transações */
-        .history-section { /* Reutiliza estilo existente */ }
+        /* Contêiner para o gráfico de pizza dentro do card de estatísticas */
+        .user-stats-card .chart-wrapper {
+            margin-top: 1.5rem;
+            padding-top: 1.5rem;
+            border-top: 1px dashed var(--border-color);
+            width: 100%;
+            text-align: center;
+        }
+        .user-stats-card .chart-wrapper .chart-title {
+            font-size: 1rem;
+            color: var(--text-primary);
+            margin-bottom: 1rem;
+        }
 
     </style>
 </head>
@@ -680,6 +719,60 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                         <?php else: ?>
                             <span class="disabled">Próximo</span>
                         <?php endif; ?>
+                    </div>
+                </div>
+
+                <div class="report-card users-stats">
+                    <h3>
+                        <div><i class="bi bi-people-fill"></i> Estatísticas de Usuários</div>
+                        <div class="card-filter">
+                            <a href="?<?= http_build_query(array_merge($_GET, ['new_users_period' => 'today', 'new_users_period_start' => null, 'new_users_period_end' => null])) ?>"
+                               class="<?= $new_users_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['new_users_period' => 'week', 'new_users_period_start' => null, 'new_users_period_end' => null])) ?>"
+                               class="<?= $new_users_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['new_users_period' => 'month', 'new_users_period_start' => null, 'new_users_period_end' => null])) ?>"
+                               class="<?= $new_users_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['new_users_period' => 'all_time', 'new_users_period_start' => null, 'new_users_period_end' => null])) ?>"
+                               class="<?= $new_users_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
+                            <a href="#" class="date-picker-trigger" data-param-prefix="new_users_period">Data</a>
+                        </div>
+                    </h3>
+                    <div class="user-stats-card-metrics">
+                        <div class="user-stats-metric-item highlight">
+                            <strong>Total Cadastrados:</strong>
+                            <span><?= number_format($total_registered_users, 0, ',', '.') ?></span>
+                        </div>
+                        <div class="user-stats-metric-item green">
+                            <strong>Novos (<?= $new_users_filter['label'] ?>):</strong>
+                            <span><?= number_format($new_users_in_period, 0, ',', '.') ?></span>
+                        </div>
+                        <div class="user-stats-metric-item highlight">
+                            <strong>Com Depósito:</strong>
+                            <span><?= number_format($users_with_deposits_stmt, 0, ',', '.') ?></span>
+                        </div>
+                        <div class="user-stats-metric-item yellow">
+                            <strong>Depósitos Pendentes:</strong>
+                            <span><?= number_format($users_with_pending_deposits_stmt, 0, ',', '.') ?></span>
+                        </div>
+                        <div class="user-stats-metric-item">
+                            <strong>Sem Depósito (Ativos):</strong>
+                            <span><?= number_format($users_no_deposits_stmt, 0, ',', '.') ?></span>
+                        </div>
+                        <div class="user-stats-metric-item red">
+                            <strong>Bloqueados:</strong>
+                            <span><?= number_format($blocked_users_count, 0, ',', '.') ?></span>
+                        </div>
+                        <div class="user-stats-metric-item blue">
+                            <strong>Administradores:</strong>
+                            <span><?= number_format($admin_users_count, 0, ',', '.') ?></span>
+                        </div>
+                    </div>
+
+                    <div class="chart-wrapper">
+                        <h4 class="chart-title">Distribuição de Novos Usuários (Este Mês)</h4>
+                        <div style="width: 100%; max-width: 250px; margin: auto;">
+                            <canvas id="usersPieChart"></canvas>
+                        </div>
                     </div>
                 </div>
 
