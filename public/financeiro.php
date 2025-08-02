@@ -4,8 +4,6 @@
 // então $pdo e $_SESSION['admin_user'] já estão disponíveis.
 
 // Definir o fuso horário para São Paulo (GMT-3)
-// É ideal que esta linha esteja em um arquivo de configuração global (ex: config/app.php)
-// que é incluído no início de todas as requisições.
 date_default_timezone_set('America/Sao_Paulo');
 
 
@@ -22,29 +20,29 @@ $data = []; // Variável para armazenar os dados de qualquer visualização
 $message = '';
 $message_type = ''; // 'success' or 'error'
 
-if (isset($_GET['success'])) {
-    $message_type = 'success';
-    if ($_GET['success'] === 'deposit_deleted') {
-        $message = 'Depósito excluído com sucesso!';
-    } elseif ($_GET['success'] === 'all_deposits_deleted') {
-        $message = 'Todos os depósitos do usuário foram excluídos com sucesso!';
-    }
-} elseif (isset($_GET['error'])) {
-    $message_type = 'error';
-    if ($_GET['error'] === 'invalid_user_id') {
-        $message = 'Erro: ID de usuário inválido.';
-    } elseif ($_GET['error'] === 'invalid_action') {
-        $message = 'Erro: Ação inválida.';
-    } elseif ($_GET['error'] === 'db_error') {
-        $message = 'Erro no banco de dados ao tentar excluir.';
-    } else {
-        $message = 'Ocorreu um erro desconhecido.';
+if (isset($_GET['status'])) {
+    if ($_GET['status'] === 'success') {
+        $message_type = 'success';
+        if (isset($_GET['message'])) {
+            $message = htmlspecialchars($_GET['message']);
+        } else if ($_GET['action'] === 'deposit_deleted') {
+            $message = 'Depósito excluído com sucesso!';
+        } else if ($_GET['action'] === 'all_deposits_deleted') {
+            $message = 'Todos os depósitos do usuário foram excluídos com sucesso!';
+        } else if ($_GET['action'] === 'withdrawal_approved') {
+            $message = 'Saque aprovado com sucesso!';
+        } else if ($_GET['action'] === 'withdrawal_rejected') {
+            $message = 'Saque rejeitado com sucesso!';
+        }
+    } elseif ($_GET['status'] === 'error') {
+        $message_type = 'error';
+        $message = htmlspecialchars($_GET['message'] ?? 'Ocorreu um erro desconhecido.');
     }
 }
 
 
 try {
-    global $pdo; // Garante acesso ao objeto PDO
+    global $pdo; // Garante acesso ao objeto PDO (vindo de db.php que index.php deve incluir)
 
     switch ($view) {
         case 'overview':
@@ -75,53 +73,37 @@ try {
                 $user_transactions_stmt = $pdo->prepare("
                     SELECT
                         t.id, t.amount, t.status, t.created_at,
-                        t.provider, t.provider_transaction_id
+                        t.provider, t.provider_transaction_id, t.description, t.type
                     FROM transactions t
-                    WHERE t.user_id = ? AND t.amount > 0
+                    WHERE t.user_id = ? AND t.amount > 0 AND (t.type = 'DEPOSIT' OR t.type IS NULL)
                     ORDER BY t.created_at DESC
                 ");
                 $user_transactions_stmt->execute([$user_id_selected]);
                 $data['user_deposits'] = $user_transactions_stmt->fetchAll(PDO::FETCH_ASSOC);
             } else {
-                header("Location: index.php?page=financeiro&view=deposits_by_user");
+                header("Location: index.php?page=financeiro&view=deposits_by_user&status=error&message=" . urlencode("ID de usuário inválido."));
                 exit();
             }
             break;
 
         case 'withdrawals':
-            // **IMPORTANTE**: Ajuste esta consulta conforme a sua estrutura de DB para saques.
-            // Exemplo para tabela 'withdrawals'
+            // Busca todas as solicitações de saque da tabela 'withdrawals'
             $withdrawals_stmt = $pdo->query("
                 SELECT
-                    w.id, w.amount, w.status, w.created_at,
-                    u.name as user_name, u.id as user_id,
-                    w.payment_method, w.transaction_id
+                    w.id, w.user_id, w.amount, w.pix_key_type, w.pix_key, w.status, w.created_at,
+                    u.name as user_name, u.email as user_email, u.document as user_document, u.phone as user_phone
                 FROM withdrawals w
                 JOIN users u ON w.user_id = u.id
                 ORDER BY w.created_at DESC
-                LIMIT 100
+                LIMIT 100 -- Limita para não sobrecarregar
             ");
             $data['withdrawals'] = $withdrawals_stmt->fetchAll(PDO::FETCH_ASSOC);
-
-            // Exemplo se saques estiverem na tabela 'transactions' com amount negativo:
-            /*
-            $withdrawals_stmt = $pdo->query("
-                SELECT
-                    t.id, t.amount, t.status, t.created_at,
-                    u.name as user_name, u.id as user_id,
-                    t.provider as payment_method, t.provider_transaction_id as transaction_id
-                FROM transactions t
-                JOIN users u ON t.user_id = u.id
-                WHERE t.amount < 0 AND t.status = 'APPROVED' -- ou outro status de saque concluído
-                ORDER BY t.created_at DESC
-                LIMIT 100
-            ");
-            $data['withdrawals'] = $withdrawals_stmt->fetchAll(PDO::FETCH_ASSOC);
-            */
             break;
     }
 
 } catch (PDOException $e) {
+    // Apenas para depuração. Em produção, use error_log e uma mensagem genérica.
+    error_log("Erro no financeiro.php: " . $e->getMessage());
     echo "<div style='color: red; background-color: #ffe6e6; padding: 15px; border: 1px solid red; border-radius: 8px;'>";
     echo "<h3>Erro ao carregar dados financeiros:</h3>";
     echo "<p>Por favor, verifique a conexão com o banco de dados e os nomes das tabelas/colunas.</p>";
@@ -152,6 +134,10 @@ try {
             --delete-btn-hover: #c43c3c;
             --delete-all-btn-bg: #8b0000; /* Cor mais forte para "excluir tudo" */
             --delete-all-btn-hover: #6a0000;
+            --approve-btn-bg: #3FB950; /* Cor para aprovar */
+            --approve-btn-hover: #359f44;
+            --reject-btn-bg: #FFC107; /* Cor para rejeitar (laranja/amarelo) */
+            --reject-btn-hover: #d4a700;
         }
         * { box-sizing: border-box; }
         body { font-family: 'Inter', sans-serif; margin: 0; background-color: var(--bg-dark); color: var(--text-primary); }
@@ -433,6 +419,19 @@ try {
             background-color: var(--delete-btn-hover);
             transform: translateY(-1px);
         }
+        /* Estilos para botões de Aprovar/Rejeitar Saque */
+        .action-button.approve-btn {
+            background-color: var(--approve-btn-bg);
+        }
+        .action-button.approve-btn:hover {
+            background-color: var(--approve-btn-hover);
+        }
+        .action-button.reject-btn {
+            background-color: var(--reject-btn-bg);
+        }
+        .action-button.reject-btn:hover {
+            background-color: var(--reject-btn-hover);
+        }
 
         /* Botão "Apagar Todos os Depósitos" */
         .delete-all-deposits-btn {
@@ -688,29 +687,73 @@ try {
                         <?php foreach ($data['withdrawals'] as $withdrawal):
                             $withdrawal_date = date('d/m/Y H:i', strtotime($withdrawal['created_at']));
                             $status_class = 'status-' . strtolower(str_replace(' ', '-', $withdrawal['status']));
+
+                            // Formatando a chave PIX para exibição
+                            $display_pix_key = htmlspecialchars($withdrawal['pix_key']);
+                            if ($withdrawal['pix_key_type'] == 'cpf' && strlen($display_pix_key) == 11) {
+                                $display_pix_key = substr($display_pix_key, 0, 3) . '.' .
+                                                   substr($display_pix_key, 3, 3) . '.' .
+                                                   substr($display_pix_key, 6, 3) . '-' .
+                                                   substr($display_pix_key, 9, 2);
+                            } elseif ($withdrawal['pix_key_type'] == 'phone' && (strlen($display_pix_key) == 10 || strlen($display_pix_key) == 11)) {
+                                if (strlen($display_pix_key) == 11) {
+                                    $display_pix_key = '(' . substr($display_pix_key, 0, 2) . ') ' .
+                                                       substr($display_pix_key, 2, 5) . '-' .
+                                                       substr($display_pix_key, 7, 4);
+                                } else { // 10 dígitos
+                                    $display_pix_key = '(' . substr($display_pix_key, 0, 2) . ') ' .
+                                                       substr($display_pix_key, 2, 4) . '-' .
+                                                       substr($display_pix_key, 6, 4);
+                                }
+                            } elseif ($withdrawal['pix_key_type'] == 'cnpj' && strlen($display_pix_key) == 14) {
+                                $display_pix_key = substr($display_pix_key, 0, 2) . '.' .
+                                                   substr($display_pix_key, 2, 3) . '.' .
+                                                   substr($display_pix_key, 5, 3) . '/' .
+                                                   substr($display_pix_key, 8, 4) . '-' .
+                                                   substr($display_pix_key, 12, 2);
+                            }
                         ?>
                             <div class="transaction-card">
                                 <div class="transaction-card-header">
-                                    <i class="bi bi-cash-coin transaction-icon"></i>
+                                    <i class="bi bi-credit-card-2-front transaction-icon"></i>
                                     <span class="transaction-id">Saque ID: <?= htmlspecialchars($withdrawal['id']) ?></span>
                                 </div>
                                 <div class="transaction-card-info">
-                                    <p><i class="bi bi-person"></i> <strong>Usuário:</strong> <a href="index.php?page=usuarios&user_id=<?= $withdrawal['user_id'] ?>" class="user-link"><?= htmlspecialchars($withdrawal['user_name']) ?></a></p>
-                                    <p><i class="bi bi-credit-card"></i> <strong>Método:</strong> <?= htmlspecialchars($withdrawal['payment_method'] ?? 'N/A') ?></p>
-                                    <p><i class="bi bi-hash"></i> <strong>ID Transação:</strong> <?= htmlspecialchars($withdrawal['transaction_id'] ?? 'N/A') ?></p>
+                                    <p><i class="bi bi-person"></i> <strong>Usuário:</strong> <a href="index.php?page=usuarios&id=<?= $withdrawal['user_id'] ?>" class="user-link"><?= htmlspecialchars($withdrawal['user_name']) ?></a></p>
+                                    <p><i class="bi bi-envelope"></i> <strong>Email:</strong> <?= htmlspecialchars($withdrawal['user_email']) ?></p>
+                                    <p><i class="bi bi-file-earmark-person"></i> <strong>CPF:</strong> <?= htmlspecialchars($withdrawal['user_document']) ?></p>
+                                    <p><i class="bi bi-key"></i> <strong>Chave PIX:</strong> <?= htmlspecialchars(strtoupper($withdrawal['pix_key_type'])) ?> - <?= $display_pix_key ?></p>
                                     <p><i class="bi bi-calendar-event"></i> <strong>Data:</strong> <?= $withdrawal_date ?></p>
                                 </div>
                                 <div class="transaction-card-amount withdrawal">
-                                    <span>Valor:</span> R$ <?= number_format($withdrawal['amount'], 2, ',', '.') ?>
+                                    <span>Valor Solicitado:</span> R$ <?= number_format($withdrawal['amount'], 2, ',', '.') ?>
                                 </div>
                                 <span class="transaction-card-status <?= $status_class ?>">
                                     <?= htmlspecialchars($withdrawal['status']) ?>
                                 </span>
+                                <?php if ($withdrawal['status'] === 'PENDING'): ?>
+                                <div class="transaction-card-actions">
+                                    <button type="button" class="action-button approve-btn"
+                                            data-withdrawal-id="<?= htmlspecialchars($withdrawal['id']) ?>"
+                                            data-user-id="<?= htmlspecialchars($withdrawal['user_id']) ?>"
+                                            data-amount="<?= htmlspecialchars($withdrawal['amount']) ?>"
+                                            data-action-type="approve_withdrawal">
+                                        <i class="bi bi-check-circle"></i> Aprovar
+                                    </button>
+                                    <button type="button" class="action-button reject-btn"
+                                            data-withdrawal-id="<?= htmlspecialchars($withdrawal['id']) ?>"
+                                            data-user-id="<?= htmlspecialchars($withdrawal['user_id']) ?>"
+                                            data-amount="<?= htmlspecialchars($withdrawal['amount']) ?>"
+                                            data-action-type="reject_withdrawal">
+                                        <i class="bi bi-x-circle"></i> Rejeitar
+                                    </button>
                                 </div>
+                                <?php endif; ?>
+                            </div>
                         <?php endforeach; ?>
                     <?php else: ?>
                         <div class="no-data-found">
-                            <i class="bi bi-cash-coin"></i>
+                            <i class="bi bi-credit-card-2-front"></i>
                             <p>Nenhuma solicitação de saque encontrada.</p>
                             <p>Não há saques pendentes ou históricos no momento.</p>
                         </div>
@@ -723,11 +766,11 @@ try {
 
     <div id="confirmationModal" class="confirmation-modal">
         <div class="modal-content">
-            <h3><i class="bi bi-exclamation-triangle-fill"></i> Confirmação de Exclusão</h3>
+            <h3><i class="bi bi-exclamation-triangle-fill"></i> Confirmação de Ação</h3>
             <p id="modalMessage"></p>
             <div class="modal-buttons">
-                <button type="button" class="modal-button cancel" id="cancelDelete">Cancelar</button>
-                <button type="button" class="modal-button confirm" id="confirmDelete">Confirmar Exclusão</button>
+                <button type="button" class="modal-button cancel" id="cancelAction">Cancelar</button>
+                <button type="button" class="modal-button confirm" id="confirmAction">Confirmar</button>
             </div>
         </div>
     </div>
@@ -759,135 +802,193 @@ try {
                         if (!foundUsers && filter !== '') {
                             noDataFoundMessage.style.display = 'block';
                             noDataFoundMessage.innerHTML = '<i class="bi bi-people"></i><p>Nenhum usuário encontrado com esse filtro.</p>';
-                        } else {
-                            noDataFoundMessage.style.display = 'none';
+                        } else if (filter === '' && userCards.length > 0) { // Se o filtro estiver vazio e houver cards, esconde a msg
+                             noDataFoundMessage.style.display = 'none';
+                        } else if (filter === '' && userCards.length === 0) { // Se o filtro estiver vazio e não houver cards iniciais
+                            // Restaurar mensagem original se nenhum usuário com depósitos existir
+                            noDataFoundMessage.style.display = 'block';
+                            noDataFoundMessage.innerHTML = '<i class="bi bi-people"></i><p>Nenhum usuário com depósitos encontrados.</p>';
                         }
                     }
                 });
             }
 
-            // --- Lógica do Modal de Confirmação ---
+            // --- Lógica do Modal de Confirmação (Centralizada) ---
             const confirmationModal = document.getElementById('confirmationModal');
             const modalMessage = document.getElementById('modalMessage');
-            const confirmDeleteBtn = document.getElementById('confirmDelete');
-            const cancelDeleteBtn = document.getElementById('cancelDelete');
+            const confirmActionBtn = document.getElementById('confirmAction'); // Renomeado para mais genérico
+            const cancelActionBtn = document.getElementById('cancelAction');   // Renomeado para mais genérico
 
-            let currentAction = null; // Para armazenar a ação a ser executada (função ou dados)
+            let actionToExecute = null; // Para armazenar a função de callback
 
-            function showConfirmationModal(message, onConfirmCallback) {
-                modalMessage.textContent = message;
+            function showConfirmationModal(message, onConfirmCallback, confirmButtonText = 'Confirmar') {
+                modalMessage.innerHTML = message; // Usar innerHTML para negrito
+                confirmActionBtn.textContent = confirmButtonText; // Mudar texto do botão
                 confirmationModal.classList.add('show');
-                currentAction = onConfirmCallback; // Armazena a callback para ser chamada ao confirmar
+                actionToExecute = onConfirmCallback;
             }
 
             function hideConfirmationModal() {
                 confirmationModal.classList.remove('show');
-                currentAction = null;
+                actionToExecute = null;
             }
 
-            // Event listener para o botão "Confirmar" do modal
-            confirmDeleteBtn.addEventListener('click', function() {
-                if (currentAction) {
-                    currentAction(); // Executa a função de callback
+            confirmActionBtn.addEventListener('click', function() {
+                if (actionToExecute) {
+                    actionToExecute();
                 }
                 hideConfirmationModal();
             });
 
-            // Event listener para o botão "Cancelar" do modal
-            cancelDeleteBtn.addEventListener('click', hideConfirmationModal);
+            cancelActionBtn.addEventListener('click', hideConfirmationModal);
 
-            // Clicar fora do modal também o fecha
             confirmationModal.addEventListener('click', function(event) {
                 if (event.target === confirmationModal) {
                     hideConfirmationModal();
                 }
             });
 
-            // --- Ativar botões de exclusão com o novo modal ---
+            // --- Ativar botões de ação (Excluir Depósito / Aprovar Saque / Rejeitar Saque) ---
 
-            // 1. Excluir Depósito Individual
-            document.querySelectorAll('.delete-trigger').forEach(button => { // Renomeado a classe para ser genérica
+            // 1. Excluir Depósito Individual (EXISTENTE)
+            document.querySelectorAll('.delete-trigger').forEach(button => {
                 button.addEventListener('click', function() {
                     const transactionId = this.dataset.transactionId;
                     const userId = this.dataset.userId;
-                    const userName = document.querySelector('h2').textContent.replace('Depósitos de ', '');
-                    const deleteType = this.dataset.deleteType; // 'single_deposit'
-
-                    const message = `Tem certeza que deseja EXCLUIR o depósito ID ${transactionId} do usuário ${userName}? \nEsta ação é irreversível e afetará os registros financeiros.`;
+                    const userName = document.querySelector('h2').textContent.replace('Depósitos de ', ''); // Pega o nome da H2
+                    const message = `Tem certeza que deseja EXCLUIR o depósito ID <strong>${transactionId}</strong> do usuário <strong>${userName}</strong>? \nEsta ação é irreversível e afetará os registros financeiros.`;
 
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/delete_transaction.php';
+                        form.action = '/delete_transaction.php'; // Script para processar exclusão
 
-                        const actionInput = document.createElement('input');
-                        actionInput.type = 'hidden';
-                        actionInput.name = 'action';
-                        actionInput.value = 'delete_single_deposit'; // Ação específica
-                        form.appendChild(actionInput);
+                        const inputAction = document.createElement('input');
+                        inputAction.type = 'hidden';
+                        inputAction.name = 'action';
+                        inputAction.value = 'delete_single_deposit';
+                        form.appendChild(inputAction);
 
-                        const transactionIdInput = document.createElement('input');
-                        transactionIdInput.type = 'hidden';
-                        transactionIdInput.name = 'transaction_id';
-                        transactionIdInput.value = transactionId;
-                        form.appendChild(transactionIdInput);
+                        const inputTransId = document.createElement('input');
+                        inputTransId.type = 'hidden';
+                        inputTransId.name = 'transaction_id';
+                        inputTransId.value = transactionId;
+                        form.appendChild(inputTransId);
 
-                        const userIdInput = document.createElement('input');
-                        userIdInput.type = 'hidden';
-                        userIdInput.name = 'user_id';
-                        userIdInput.value = userId;
-                        form.appendChild(userIdInput);
+                        const inputUserId = document.createElement('input');
+                        inputUserId.type = 'hidden';
+                        inputUserId.name = 'user_id';
+                        inputUserId.value = userId;
+                        form.appendChild(inputUserId);
 
-                        const redirectToInput = document.createElement('input');
-                        redirectToInput.type = 'hidden';
-                        redirectToInput.name = 'redirect_to';
-                        redirectToInput.value = window.location.href;
-                        form.appendChild(redirectToInput);
+                        const inputRedirect = document.createElement('input');
+                        inputRedirect.type = 'hidden';
+                        inputRedirect.name = 'redirect_to';
+                        inputRedirect.value = window.location.href;
+                        form.appendChild(inputRedirect);
 
                         document.body.appendChild(form);
                         form.submit();
-                    });
+                    }, 'Excluir Depósito'); // Texto do botão de confirmação
                 });
             });
 
-            // 2. Apagar Todos os Depósitos do Usuário
+            // 2. Apagar Todos os Depósitos do Usuário (EXISTENTE)
             const deleteAllDepositsBtn = document.querySelector('.delete-all-deposits-btn');
             if (deleteAllDepositsBtn) {
                 deleteAllDepositsBtn.addEventListener('click', function() {
                     const userId = this.dataset.userId;
                     const userName = this.dataset.userName;
-                    const deleteType = this.dataset.deleteType; // 'all_deposits'
-
-                    const message = `ATENÇÃO: Você está prestes a EXCLUIR TODOS os depósitos do usuário ${userName}. \n\nESTA AÇÃO É IRREVERSÍVEL E PODE AFETAR GRAVEMENTE OS RELATÓRIOS FINANCEIROS!\n\nConfirma a exclusão de TODOS os depósitos?`;
+                    const message = `ATENÇÃO: Você está prestes a EXCLUIR TODOS os depósitos do usuário <strong>${userName}</strong>. \n\nESTA AÇÃO É IRREVERSÍVEL E PODE AFETAR GRAVEMENTE OS RELATÓRIOS FINANCEIROS!\n\nConfirma a exclusão de TODOS os depósitos?`;
 
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/delete_transaction.php';
+                        form.action = '/delete_transaction.php'; // Script para processar exclusão
 
-                        const actionInput = document.createElement('input');
-                        actionInput.type = 'hidden';
-                        actionInput.name = 'action';
-                        actionInput.value = 'delete_all_deposits_from_user'; // Ação específica
-                        form.appendChild(actionInput);
+                        const inputAction = document.createElement('input');
+                        inputAction.type = 'hidden';
+                        inputAction.name = 'action';
+                        inputAction.value = 'delete_all_deposits_from_user';
+                        form.appendChild(inputAction);
 
-                        const userIdInput = document.createElement('input');
-                        userIdInput.type = 'hidden';
-                        userIdInput.name = 'user_id';
-                        userIdInput.value = userId;
-                        form.appendChild(userIdInput);
+                        const inputUserId = document.createElement('input');
+                        inputUserId.type = 'hidden';
+                        inputUserId.name = 'user_id';
+                        inputUserId.value = userId;
+                        form.appendChild(inputUserId);
 
-                        const redirectToInput = document.createElement('input');
-                        redirectToInput.type = 'hidden';
-                        redirectToInput.name = 'redirect_to';
-                        redirectToInput.value = window.location.href;
-                        form.appendChild(redirectToInput);
+                        const inputRedirect = document.createElement('input');
+                        inputRedirect.type = 'hidden';
+                        inputRedirect.name = 'redirect_to';
+                        inputRedirect.value = window.location.href;
+                        form.appendChild(inputRedirect);
 
                         document.body.appendChild(form);
                         form.submit();
-                    });
+                    }, 'Confirmar Exclusão Massiva'); // Texto do botão de confirmação
                 });
             }
+
+            // 3. Aprovar/Rejeitar Saque (NOVO)
+            document.querySelectorAll('.approve-btn, .reject-btn').forEach(button => {
+                button.addEventListener('click', function() {
+                    const withdrawalId = this.dataset.withdrawalId;
+                    const userId = this.dataset.userId;
+                    const amount = this.dataset.amount;
+                    const actionType = this.dataset.actionType; // 'approve_withdrawal' ou 'reject_withdrawal'
+                    const isApprove = actionType === 'approve_withdrawal';
+
+                    const messageAction = isApprove ? 'APROVAR' : 'REJEITAR';
+                    const confirmButtonText = isApprove ? 'Aprovar Saque' : 'Rejeitar Saque';
+                    const messageColor = isApprove ? 'var(--accent-green)' : 'var(--accent-red)';
+                    const userLink = this.closest('.transaction-card-info').querySelector('.user-link').textContent;
+
+                    let message = `Tem certeza que deseja <strong style="color: ${messageColor};">${messageAction}</strong> o saque ID <strong>${withdrawalId}</strong>, no valor de R$ <strong>${Number(amount).toFixed(2).replace('.', ',')}</strong>, solicitado por <strong>${userLink}</strong>?`;
+
+                    if (!isApprove) {
+                        message += `<br><br>Ao REJEITAR, o valor será estornado para o saldo do usuário. Você será solicitado a informar um motivo.`;
+                    } else {
+                        message += `<br><br>Ao APROVAR, o valor NÃO será estornado. Tenha certeza de que o pagamento foi/será processado externamente.`;
+                    }
+
+                    showConfirmationModal(message, async function() {
+                        let rejectionReason = null;
+                        if (!isApprove) {
+                            rejectionReason = prompt("Por favor, digite o motivo da rejeição do saque:");
+                            if (rejectionReason === null || rejectionReason.trim() === "") {
+                                alert("Rejeição cancelada. Motivo é obrigatório para rejeitar.");
+                                return; // Cancela a ação se o motivo não for fornecido
+                            }
+                        }
+
+                        // Envia a requisição para a API de processamento de saque no admin
+                        const apiResponse = await fetch('/admin_process_withdrawal.php', { // Novo endpoint para o admin
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                withdrawal_id: withdrawalId,
+                                user_id: userId, // Passa o user_id para a API
+                                amount: amount, // Passa o amount para a API
+                                action: actionType,
+                                rejection_reason: rejectionReason
+                            })
+                        });
+                        const result = await apiResponse.json();
+
+                        if (result.success) {
+                            // Redireciona com mensagem de sucesso
+                            window.location.href = `index.php?page=financeiro&view=withdrawals&status=success&action=${actionType}&message=${encodeURIComponent(result.message)}`;
+                        } else {
+                            // Redireciona com mensagem de erro
+                            window.location.href = `index.php?page=financeiro&view=withdrawals&status=error&message=${encodeURIComponent(result.message || 'Erro ao processar a solicitação de saque.')}`;
+                        }
+                    }, confirmButtonText); // Passa o texto personalizado para o botão de confirmação
+                });
+            });
+
         });
     </script>
 </body>
