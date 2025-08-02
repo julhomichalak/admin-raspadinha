@@ -24,10 +24,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_balance'])) {
     if ($newBalance !== false && $newBalance >= 0) {
         $updateStmt = $pdo->prepare("UPDATE users SET saldo = ?, updated_at = NOW() WHERE id = ?");
         $updateStmt->execute([$newBalance, $userId]);
-        header("Location: user_details.php?id=$userId&status=success"); 
+        header("Location: user_details.php?id=$userId&status=success&message=Saldo atualizado com sucesso."); 
         exit;
     } else {
-        header("Location: user_details.php?id=$userId&status=error"); 
+        header("Location: user_details.php?id=$userId&status=error&message=Erro ao atualizar saldo."); 
         exit;
     }
 }
@@ -38,12 +38,12 @@ $stmt->execute([$userId]);
 $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$user) {
-    header("Location: index.php?page=usuarios&error=user_not_found");
+    header("Location: index.php?page=usuarios&status=error&message=Usuário não encontrado.");
     exit;
 }
 
-// --- Funções Auxiliares para Filtros de Período (Adaptadas do Dashboard) ---
-function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') { // Adicionado $date_column
+// --- Funções Auxiliares para Filtros de Período ---
+function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
     $end_date = $_GET[$param_name . '_end'] ?? null;
@@ -89,42 +89,86 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
     return ['where' => $where_clause, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
-// --- Aplica os filtros para cada seção, passando o nome da coluna de data ---
+// --- Paginação Helper ---
+function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
+    $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
+    $total_pages = ceil($total_records / $records_per_page);
+    $offset = ($current_page - 1) * $records_per_page;
+
+    // Garante que a página atual não exceda o total_pages e não seja menor que 1
+    if ($current_page > $total_pages && $total_pages > 0) $current_page = $total_pages;
+    if ($current_page < 1) $current_page = 1;
+    
+    // Recalcula o offset após ajustar a página
+    $offset = ($current_page - 1) * $records_per_page;
+
+    return ['current_page' => $current_page, 'total_pages' => $total_pages, 'offset' => $offset];
+}
+
+
+// --- Lógica de Carregamento de Dados com Filtros e Paginação ---
+$limit_results = 10; 
+
+// Depósitos
 $deposits_filter = get_period_query_parts('deposits_period', 'all_time', 'created_at');
-$plays_filter = get_period_query_parts('plays_period', 'all_time', 'played_at'); // Coluna 'played_at'
-$commissions_filter = get_period_query_parts('commissions_period', 'all_time', 'created_at');
-
-
-$limit_results = 10; // Definindo o limite de resultados por tabela
-
-
-// --- Busca Históricos de Depósitos ---
 $deposits_where = $deposits_filter['where'] ? "AND {$deposits_filter['where']}" : "";
-$deposits_query = "SELECT * FROM transactions WHERE user_id = ? AND amount > 0 AND status = 'APPROVED' {$deposits_where} ORDER BY created_at DESC LIMIT {$limit_results}";
+$deposits_count_query = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE user_id = ? AND amount > 0 AND status = 'APPROVED' {$deposits_where}");
+$deposits_count_params = array_merge([$userId], $deposits_filter['params']);
+$deposits_count_query->execute($deposits_count_params);
+$total_deposits = $deposits_count_query->fetchColumn();
+
+$deposits_pagination = get_pagination_params($total_deposits, $limit_results, 'deposits_page');
+
+$deposits_query = "SELECT * FROM transactions WHERE user_id = ? AND amount > 0 AND status = 'APPROVED' {$deposits_where} ORDER BY created_at DESC LIMIT {$limit_results} OFFSET {$deposits_pagination['offset']}";
 $deposits_stmt = $pdo->prepare($deposits_query);
-$deposits_params = array_merge([$userId], $deposits_filter['params']);
 $deposits_stmt->execute($deposits_params);
 $deposits_results = $deposits_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
-// --- Busca Históricos de Jogadas ---
-// Agora usa $plays_filter['where'] diretamente, que já foi construído com 'played_at'
+// Jogadas
+$plays_filter = get_period_query_parts('plays_period', 'all_time', 'played_at');
 $plays_where = $plays_filter['where'] ? "AND {$plays_filter['where']}" : "";
-$plays_query = "SELECT * FROM historicplay WHERE user_id = ? {$plays_where} ORDER BY played_at DESC LIMIT {$limit_results}";
+$plays_count_query = $pdo->prepare("SELECT COUNT(id) FROM historicplay WHERE user_id = ? {$plays_where}");
+$plays_count_params = array_merge([$userId], $plays_filter['params']);
+$plays_count_query->execute($plays_count_params);
+$total_plays = $plays_count_query->fetchColumn();
+
+$plays_pagination = get_pagination_params($total_plays, $limit_results, 'plays_page');
+
+$plays_query = "SELECT * FROM historicplay WHERE user_id = ? {$plays_where} ORDER BY played_at DESC LIMIT {$limit_results} OFFSET {$plays_pagination['offset']}";
 $plays_stmt = $pdo->prepare($plays_query);
-$plays_params = array_merge([$userId], $plays_filter['params']);
 $plays_stmt->execute($plays_params);
 $plays_results = $plays_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
-// --- Busca Históricos de Comissões ---
+// Comissões
+$commissions_filter = get_period_query_parts('commissions_period', 'all_time', 'created_at');
 $commissions_where = $commissions_filter['where'] ? "AND {$commissions_filter['where']}" : "";
-$commissions_query = "SELECT * FROM commission_transactions WHERE user_id = ? {$commissions_where} ORDER BY created_at DESC LIMIT {$limit_results}";
+$commissions_count_query = $pdo->prepare("SELECT COUNT(id) FROM commission_transactions WHERE user_id = ? {$commissions_where}");
+$commissions_count_params = array_merge([$userId], $commissions_filter['params']);
+$commissions_count_query->execute($commissions_count_params);
+$total_commissions = $commissions_count_query->fetchColumn();
+
+$commissions_pagination = get_pagination_params($total_commissions, $limit_results, 'commissions_page');
+
+$commissions_query = "SELECT * FROM commission_transactions WHERE user_id = ? {$commissions_where} ORDER BY created_at DESC LIMIT {$limit_results} OFFSET {$commissions_pagination['offset']}";
 $commissions_stmt = $pdo->prepare($commissions_query);
-$commissions_params = array_merge([$userId], $commissions_filter['params']);
 $commissions_stmt->execute($commissions_params);
 $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
 
+// Processamento de mensagens de sucesso/erro (agora mais genérico com 'message')
+$message = '';
+$message_type = '';
+
+if (isset($_GET['status'])) {
+    if ($_GET['status'] == 'success') {
+        $message_type = 'success';
+        $message = $_GET['message'] ?? 'Operação realizada com sucesso!';
+    } elseif ($_GET['status'] == 'error') {
+        $message_type = 'error';
+        $message = $_GET['message'] ?? 'Ocorreu um erro na operação.';
+    }
+}
 ?>
 
 <!DOCTYPE html>
@@ -150,6 +194,8 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             --card-bg: #1e2a3a;
             --delete-btn-bg: #E24C4C;
             --delete-btn-hover: #c43c3c;
+            --block-btn-bg: #FFC107; /* Amarelo para bloquear */
+            --unblock-btn-bg: #3FB950; /* Verde para desbloquear */
         }
 
         /* Estilos base do corpo (copiados das outras páginas) */
@@ -307,6 +353,54 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             background-color: #4a90e2;
             transform: translateY(-1px);
         }
+        
+        /* Contêiner de botões de gerenciamento de usuário */
+        .user-management-actions {
+            display: flex;
+            gap: 1rem;
+            margin-top: 1.5rem;
+            flex-wrap: wrap;
+            justify-content: flex-end; /* Alinhar à direita */
+            border-top: 1px dashed var(--border-color);
+            padding-top: 1.5rem;
+        }
+        .user-management-actions button {
+            padding: 10px 18px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-weight: 600;
+            transition: background-color 0.2s, transform 0.1s;
+            border: none;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .user-management-actions .delete-user-btn {
+            background-color: var(--delete-btn-bg);
+            color: #fff;
+        }
+        .user-management-actions .delete-user-btn:hover {
+            background-color: var(--delete-btn-hover);
+            transform: translateY(-1px);
+        }
+        .user-management-actions .block-user-btn {
+            background-color: var(--block-btn-bg);
+            color: var(--bg-dark); /* Texto escuro no amarelo */
+        }
+        .user-management-actions .block-user-btn:hover {
+            background-color: #d4a700;
+            transform: translateY(-1px);
+        }
+        .user-management-actions .unblock-user-btn {
+            background-color: var(--unblock-btn-bg);
+            color: #fff;
+        }
+        .user-management-actions .unblock-user-btn:hover {
+            background-color: #359f44;
+            transform: translateY(-1px);
+        }
+
 
         /* Seções de Histórico (Últimos Depósitos, Jogadas, Comissões) */
         .history-section {
@@ -327,7 +421,7 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             display: flex;
             align-items: center;
             gap: 0.5rem;
-            justify-content: space-between; /* Para alinhar filtro à direita */
+            justify-content: space-between;
         }
         .history-section h3 .title-icon {
             font-size: 1.5rem;
@@ -394,7 +488,7 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             padding: 4px 8px;
             border-radius: 4px;
             transition: all 0.2s;
-            white-space: nowrap; /* Evita quebra de linha em botões pequenos */
+            white-space: nowrap;
         }
         .card-filter a:hover {
             background-color: #30363d;
@@ -414,6 +508,42 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
         .flatpickr-day.today { border-color: var(--accent-blue); }
         .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
         .flatpickr-day.inRange { background: rgba(88, 166, 255, 0.2); border-color: transparent; box-shadow: -5px 0 0 rgba(88, 166, 255, 0.2), 5px 0 0 rgba(88, 166, 255, 0.2); }
+
+        /* Estilos de Paginação */
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            margin-top: 1.5rem;
+            padding-top: 1rem;
+            border-top: 1px dashed var(--border-color);
+        }
+        .pagination a, .pagination span {
+            background-color: var(--bg-dark);
+            color: var(--text-secondary);
+            padding: 8px 12px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 0.9rem;
+            font-weight: 500;
+            transition: background-color 0.2s, color 0.2s;
+            border: 1px solid var(--border-color);
+        }
+        .pagination a:hover {
+            background-color: #2a3038;
+            color: var(--text-primary);
+        }
+        .pagination span.current-page {
+            background-color: var(--accent-blue);
+            color: #fff;
+            border-color: var(--accent-blue);
+            font-weight: 600;
+        }
+        .pagination span.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
     </style>
 </head>
 <body>
@@ -443,11 +573,10 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             <a href="index.php?page=usuarios" class="back-button"><i class="bi bi-arrow-left"></i> Voltar para a Lista de Usuários</a>
 
             <?php if (isset($_GET['status'])): ?>
-                <?php if ($_GET['status'] == 'success'): ?>
-                    <p class="alert-message success"><i class="bi bi-check-circle-fill"></i> Operação realizada com sucesso!</p>
-                <?php elseif ($_GET['status'] == 'error'): ?>
-                    <p class="alert-message error"><i class="bi bi-exclamation-triangle-fill"></i> Ocorreu um erro na operação.</p>
-                <?php endif; ?>
+                <div class="alert-message <?= htmlspecialchars($message_type) ?>">
+                    <i class="bi <?= $message_type === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' ?>"></i>
+                    <span><?= htmlspecialchars($message) ?></span>
+                </div>
             <?php endif; ?>
 
             <div class="details-card-section">
@@ -464,6 +593,7 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
                     <div class="details-item"><strong>XP:</strong> <span><?= htmlspecialchars(number_format($user['xp'], 0, ',', '.')) ?></span></div>
                     <div class="details-item"><strong>Membro Desde:</strong> <span><?= date('d/m/Y H:i', strtotime($user['created_at'])) ?></span></div>
                     <div class="details-item"><strong>Último Login:</strong> <span><?= htmlspecialchars($user['last_login'] ? date('d/m/Y H:i', strtotime($user['last_login'])) : 'N/A') ?></span></div>
+                    <div class="details-item"><strong>Status:</strong> <span><?= $user['is_blocked'] ? '<i class="bi bi-lock-fill" style="color:var(--accent-red);"></i> Bloqueado' : '<i class="bi bi-unlock-fill" style="color:var(--accent-green);"></i> Ativo' ?></span></div>
                 </div>
                 
                 <h3><i class="bi bi-wallet2"></i> Dados Financeiros</h3>
@@ -478,25 +608,42 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
                     <div class="details-item"><strong>Taxa Comissão:</strong> <span><?= htmlspecialchars($user['commission_rate'] * 100) ?>%</span></div>
                 </div>
 
-                <h3><i class="bi bi-gear-fill"></i> Gerenciamento de Saldo</h3>
+                <h3><i class="bi bi-gear-fill"></i> Gerenciamento de Saldo e Acesso</h3>
                 <form method="POST" action="user_details.php?id=<?= $userId ?>" class="form-inline">
                     <label for="saldo"><i class="bi bi-currency-dollar"></i> Alterar Saldo:</label>
                     <input type="number" step="0.01" name="saldo" id="saldo" value="<?= htmlspecialchars($user['saldo']) ?>">
                     <button type="submit" name="update_balance"><i class="bi bi-save"></i> Salvar Saldo</button>
                 </form>
+
+                <div class="user-management-actions">
+                    <button type="button" class="action-button <?= $user['is_blocked'] ? 'unblock-user-btn' : 'block-user-btn' ?>"
+                            data-user-id="<?= htmlspecialchars($userId) ?>"
+                            data-user-name="<?= htmlspecialchars($user['name']) ?>"
+                            data-current-status="<?= htmlspecialchars($user['is_blocked'] ? 'true' : 'false') ?>"
+                            data-action-type="toggle_block">
+                        <i class="bi <?= $user['is_blocked'] ? 'bi-unlock-fill' : 'bi-lock-fill' ?>"></i> 
+                        <?= $user['is_blocked'] ? 'Desbloquear Acesso' : 'Bloquear Acesso' ?>
+                    </button>
+                    <button type="button" class="action-button delete-user-btn"
+                            data-user-id="<?= htmlspecialchars($userId) ?>"
+                            data-user-name="<?= htmlspecialchars($user['name']) ?>"
+                            data-action-type="delete_user">
+                        <i class="bi bi-person-x-fill"></i> Excluir Usuário
+                    </button>
+                </div>
             </div>
 
             <div class="history-section">
                 <h3>
                     <div><i class="bi bi-cash-stack title-icon"></i> Últimos Depósitos</div>
                     <div class="card-filter">
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_period' => 'today', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'today', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
                            class="<?= $deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_period' => 'week', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'week', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
                            class="<?= $deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_period' => 'month', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'month', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
                            class="<?= $deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_period' => 'all_time', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => 1, 'deposits_period' => 'all_time', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
                            class="<?= $deposits_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
                         <a href="#" class="date-picker-trigger" data-param-prefix="deposits_period">Data</a>
                     </div>
@@ -524,19 +671,40 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
                         <?php endif; ?>
                     </tbody>
                 </table>
+                <div class="pagination">
+                    <?php if ($deposits_pagination['current_page'] > 1): ?>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => $deposits_pagination['current_page'] - 1])) ?>">Anterior</a>
+                    <?php else: ?>
+                        <span class="disabled">Anterior</span>
+                    <?php endif; ?>
+
+                    <?php for ($i = 1; $i <= $deposits_pagination['total_pages']; $i++): ?>
+                        <?php if ($i == $deposits_pagination['current_page']): ?>
+                            <span class="current-page"><?= $i ?></span>
+                        <?php else: ?>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => $i])) ?>"><?= $i ?></a>
+                        <?php endif; ?>
+                    <?php endfor; ?>
+
+                    <?php if ($deposits_pagination['current_page'] < $deposits_pagination['total_pages']): ?>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => $deposits_pagination['current_page'] + 1])) ?>">Próximo</a>
+                    <?php else: ?>
+                        <span class="disabled">Próximo</span>
+                    <?php endif; ?>
+                </div>
             </div>
 
             <div class="history-section">
                 <h3>
                     <div><i class="bi bi-controller title-icon"></i> Últimas Jogadas</div>
                     <div class="card-filter">
-                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_period' => 'today', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'today', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
                            class="<?= $plays_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_period' => 'week', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'week', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
                            class="<?= $plays_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_period' => 'month', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'month', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
                            class="<?= $plays_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_period' => 'all_time', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => 1, 'plays_period' => 'all_time', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
                            class="<?= $plays_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
                         <a href="#" class="date-picker-trigger" data-param-prefix="plays_period">Data</a>
                     </div>
@@ -560,19 +728,40 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
                         <?php endif; ?>
                     </tbody>
                 </table>
+                <div class="pagination">
+                    <?php if ($plays_pagination['current_page'] > 1): ?>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => $plays_pagination['current_page'] - 1])) ?>">Anterior</a>
+                    <?php else: ?>
+                        <span class="disabled">Anterior</span>
+                    <?php endif; ?>
+
+                    <?php for ($i = 1; $i <= $plays_pagination['total_pages']; $i++): ?>
+                        <?php if ($i == $plays_pagination['current_page']): ?>
+                            <span class="current-page"><?= $i ?></span>
+                        <?php else: ?>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => $i])) ?>"><?= $i ?></a>
+                        <?php endif; ?>
+                    <?php endfor; ?>
+
+                    <?php if ($plays_pagination['current_page'] < $plays_pagination['total_pages']): ?>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => $plays_pagination['current_page'] + 1])) ?>">Próximo</a>
+                    <?php else: ?>
+                        <span class="disabled">Próximo</span>
+                    <?php endif; ?>
+                </div>
             </div>
             
             <div class="history-section">
                 <h3>
                     <div><i class="bi bi-piggy-bank title-icon"></i> Últimas Transações de Comissão</div>
                     <div class="card-filter">
-                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_period' => 'today', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'today', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
                            class="<?= $commissions_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_period' => 'week', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'week', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
                            class="<?= $commissions_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_period' => 'month', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'month', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
                            class="<?= $commissions_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_period' => 'all_time', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => 1, 'commissions_period' => 'all_time', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
                            class="<?= $commissions_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
                         <a href="#" class="date-picker-trigger" data-param-prefix="commissions_period">Data</a>
                     </div>
@@ -597,9 +786,41 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
                         <?php endif; ?>
                     </tbody>
                 </table>
+                <div class="pagination">
+                    <?php if ($commissions_pagination['current_page'] > 1): ?>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => $commissions_pagination['current_page'] - 1])) ?>">Anterior</a>
+                    <?php else: ?>
+                        <span class="disabled">Anterior</span>
+                    <?php endif; ?>
+
+                    <?php for ($i = 1; $i <= $commissions_pagination['total_pages']; $i++): ?>
+                        <?php if ($i == $commissions_pagination['current_page']): ?>
+                            <span class="current-page"><?= $i ?></span>
+                        <?php else: ?>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => $i])) ?>"><?= $i ?></a>
+                        <?php endif; ?>
+                    <?php endfor; ?>
+
+                    <?php if ($commissions_pagination['current_page'] < $commissions_pagination['total_pages']): ?>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => $commissions_pagination['current_page'] + 1])) ?>">Próximo</a>
+                    <?php else: ?>
+                        <span class="disabled">Próximo</span>
+                    <?php endif; ?>
+                </div>
             </div>
 
         </main>
+    </div>
+
+    <div id="confirmationModal" class="confirmation-modal">
+        <div class="modal-content">
+            <h3><i class="bi bi-exclamation-triangle-fill"></i> Confirmação de Ação</h3>
+            <p id="modalMessage"></p>
+            <div class="modal-buttons">
+                <button type="button" class="modal-button cancel" id="cancelAction">Cancelar</button>
+                <button type="button" class="modal-button confirm" id="confirmAction">Confirmar</button>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -621,19 +842,169 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
                         url.searchParams.set(paramPrefix + '_start', startDate);
                         url.searchParams.set(paramPrefix + '_end', endDate);
                         
-                        // Garante que o user_id seja mantido
-                        url.searchParams.set('id', <?= json_encode($userId) ?>); // Sempre define o ID do usuário
+                        // Reseta a paginação ao aplicar um filtro de data
+                        url.searchParams.set(paramPrefix.replace('period', 'page'), 1); 
+                        
+                        url.searchParams.set('id', <?= json_encode($userId) ?>); // Garante que o user_id seja mantido
 
                         window.location.href = url.toString();
                     }
                 }
             });
 
-            // --- LÓGICA PARA FILTROS HOJE/SEMANA/MÊS/TODO PERÍODO ---
-            // Como o PHP agora gera URLs completas e corretas nos 'href',
-            // não precisamos de JavaScript para manipular esses links.
-            // O navegador fará a navegação direta, e o PHP no próximo carregamento
-            // definirá a classe 'active' corretamente.
+            // --- LÓGICA PARA LINKS DE FILTRO (Hoje/Semana/Mês/Todo Período) ---
+            document.querySelectorAll('.card-filter a').forEach(link => {
+                if (link.classList.contains('date-picker-trigger')) return; // Ignora o date picker
+
+                link.addEventListener('click', function(e) {
+                    e.preventDefault(); // Impede a navegação direta, vamos construir a URL
+
+                    const currentUrl = new URL(window.location.href);
+                    const linkParams = new URLSearchParams(link.search);
+
+                    const newParamKey = [...linkParams.keys()][0]; // Ex: 'deposits_period'
+                    const newParamValue = linkParams.get(newParamKey); // Ex: 'today'
+                    const paramPrefix = newParamKey.replace('_period', ''); // Ex: 'deposits'
+
+                    // Remove os parâmetros de data personalizada para ESTE filtro específico
+                    currentUrl.searchParams.delete(paramPrefix + '_period_start');
+                    currentUrl.searchParams.delete(paramPrefix + '_period_end');
+                    
+                    // Adiciona/atualiza o parâmetro principal do filtro
+                    currentUrl.searchParams.set(newParamKey, newParamValue);
+
+                    // Reseta a paginação ao aplicar um filtro de período
+                    currentUrl.searchParams.set(paramPrefix + '_page', 1);
+
+                    // Garante que o user_id seja mantido
+                    currentUrl.searchParams.set('id', <?= json_encode($userId) ?>);
+
+                    window.location.href = currentUrl.toString();
+                });
+            });
+
+
+            // --- LÓGICA DO MODAL DE CONFIRMAÇÃO PARA AÇÕES DE USUÁRIO ---
+            const confirmationModal = document.getElementById('confirmationModal');
+            const modalMessage = document.getElementById('modalMessage');
+            const confirmActionBtn = document.getElementById('confirmAction'); // Renomeado
+            const cancelActionBtn = document.getElementById('cancelAction');   // Renomeado
+
+            let actionToExecute = null; // Para armazenar a função ou dados da ação a ser confirmada
+
+            function showConfirmationModal(message, onConfirmCallback) {
+                modalMessage.innerHTML = message; // Use innerHTML para permitir negrito etc.
+                confirmationModal.classList.add('show');
+                actionToExecute = onConfirmCallback;
+            }
+
+            function hideConfirmationModal() {
+                confirmationModal.classList.remove('show');
+                actionToExecute = null;
+            }
+
+            confirmActionBtn.addEventListener('click', function() {
+                if (actionToExecute) {
+                    actionToExecute(); 
+                }
+                hideConfirmationModal();
+            });
+
+            cancelActionBtn.addEventListener('click', hideConfirmationModal);
+
+            confirmationModal.addEventListener('click', function(event) {
+                if (event.target === confirmationModal) {
+                    hideConfirmationModal();
+                }
+            });
+
+            // --- Ativar botões de gerenciamento de usuário com o novo modal ---
+
+            // Botão de Excluir Usuário
+            const deleteUserBtn = document.querySelector('.delete-user-btn');
+            if (deleteUserBtn) {
+                deleteUserBtn.addEventListener('click', function() {
+                    const userId = this.dataset.userId;
+                    const userName = this.dataset.userName;
+                    const actionType = this.dataset.actionType; // 'delete_user'
+
+                    const message = `Tem certeza que deseja **EXCLUIR PERMANENTEMENTE** o usuário **${userName}** e todos os seus dados?` +
+                                    `<br><br>**ESTA AÇÃO É IRREVERSÍVEL!** Todos os depósitos, jogadas e comissões associadas serão deletados.`;
+
+                    showConfirmationModal(message, function() {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = 'actions/manage_user.php'; // Script de gerenciamento de usuário
+
+                        const actionInput = document.createElement('input');
+                        actionInput.type = 'hidden';
+                        actionInput.name = 'action';
+                        actionInput.value = actionType;
+                        form.appendChild(actionInput);
+
+                        const userIdInput = document.createElement('input');
+                        userIdInput.type = 'hidden';
+                        userIdInput.name = 'user_id';
+                        userIdInput.value = userId;
+                        form.appendChild(userIdInput);
+
+                        const redirectToInput = document.createElement('input');
+                        redirectToInput.type = 'hidden';
+                        redirectToInput.name = 'redirect_to';
+                        redirectToInput.value = 'index.php?page=usuarios'; // Redireciona para a lista de usuários após excluir
+                        form.appendChild(redirectToInput);
+
+                        document.body.appendChild(form);
+                        form.submit();
+                    });
+                });
+            }
+
+            // Botão de Bloquear/Desbloquear Acesso
+            const toggleBlockBtn = document.querySelector('.block-user-btn, .unblock-user-btn');
+            if (toggleBlockBtn) {
+                toggleBlockBtn.addEventListener('click', function() {
+                    const userId = this.dataset.userId;
+                    const userName = this.dataset.userName;
+                    const currentStatus = this.dataset.currentStatus === 'true'; // Converte para booleano
+                    const actionText = currentStatus ? 'DESBLOQUEAR' : 'BLOQUEAR';
+                    const message = `Tem certeza que deseja **${actionText}** o acesso do usuário **${userName}** ao sistema?` +
+                                    `<br><br>Ele(a) ${currentStatus ? 'NÃO poderá mais fazer login.' : 'poderá fazer login novamente.'}`;
+
+                    showConfirmationModal(message, function() {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = 'actions/manage_user.php';
+
+                        const actionInput = document.createElement('input');
+                        actionInput.type = 'hidden';
+                        actionInput.name = 'action';
+                        actionInput.value = 'toggle_block_user';
+                        form.appendChild(actionInput);
+
+                        const userIdInput = document.createElement('input');
+                        userIdInput.type = 'hidden';
+                        userIdInput.name = 'user_id';
+                        userIdInput.value = userId;
+                        form.appendChild(userIdInput);
+
+                        const currentStatusInput = document.createElement('input'); // Envia o status atual
+                        currentStatusInput.type = 'hidden';
+                        currentStatusInput.name = 'current_status';
+                        currentStatusInput.value = currentStatus ? 'true' : 'false';
+                        form.appendChild(currentStatusInput);
+
+                        const redirectToInput = document.createElement('input');
+                        redirectToInput.type = 'hidden';
+                        redirectToInput.name = 'redirect_to';
+                        redirectToInput.value = window.location.href; // Redireciona para a mesma página
+                        form.appendChild(redirectToInput);
+
+                        document.body.appendChild(form);
+                        form.submit();
+                    });
+                });
+            }
         });
     </script>
 </body>
