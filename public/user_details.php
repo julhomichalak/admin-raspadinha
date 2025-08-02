@@ -10,6 +10,7 @@ date_default_timezone_set('America/Sao_Paulo');
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'usuarios'; // Define a página atual para o menu de navegação lateral (para destacar 'Usuários')
 
+
 $userId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
 if (!$userId) {
@@ -42,40 +43,40 @@ if (!$user) {
 }
 
 // --- Funções Auxiliares para Filtros de Período (Adaptadas do Dashboard) ---
-function get_period_query_parts($param_name, $default_period = 'all_time') {
+function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') { // Adicionado $date_column
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
     $end_date = $_GET[$param_name . '_end'] ?? null;
 
     $params = [];
     $where_clause = "";
-    $label = "Todo o Período"; // Novo default
+    $label = "Todo o Período";
 
     switch ($period) {
         case 'today':
-            $where_clause = "created_at >= CURRENT_DATE"; // Ou 'played_at' para jogos
+            $where_clause = "{$date_column} >= CURRENT_DATE";
             $label = "Hoje";
             break;
         case 'week':
-            $where_clause = "created_at >= date_trunc('week', CURRENT_TIMESTAMP)";
+            $where_clause = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP)";
             $label = "Esta Semana";
             break;
         case 'month':
-            $where_clause = "created_at >= date_trunc('month', CURRENT_TIMESTAMP)";
+            $where_clause = "{$date_column} >= date_trunc('month', CURRENT_TIMESTAMP)";
             $label = "Este Mês";
             break;
         case 'custom':
             if ($start_date && $end_date) {
-                $where_clause = "DATE(created_at) BETWEEN ? AND ?";
+                $where_clause = "DATE({$date_column}) BETWEEN ? AND ?";
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
             } else {
-                $period = 'all_time'; // Fallback se custom não tiver datas
+                $period = 'all_time'; 
                 $label = "Todo o Período";
             }
             break;
-        case 'all_time': // Novo caso para 'Todo o Período'
-            $where_clause = ""; // Sem cláusula WHERE para este filtro
+        case 'all_time':
+            $where_clause = ""; 
             $params = [];
             $label = "Todo o Período";
             break;
@@ -88,10 +89,11 @@ function get_period_query_parts($param_name, $default_period = 'all_time') {
     return ['where' => $where_clause, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
-// --- Aplica os filtros para cada seção ---
-$deposits_filter = get_period_query_parts('deposits_period');
-$plays_filter = get_period_query_parts('plays_period');
-$commissions_filter = get_period_query_parts('commissions_period');
+// --- Aplica os filtros para cada seção, passando o nome da coluna de data ---
+$deposits_filter = get_period_query_parts('deposits_period', 'all_time', 'created_at');
+$plays_filter = get_period_query_parts('plays_period', 'all_time', 'played_at'); // Coluna 'played_at'
+$commissions_filter = get_period_query_parts('commissions_period', 'all_time', 'created_at');
+
 
 $limit_results = 10; // Definindo o limite de resultados por tabela
 
@@ -106,8 +108,8 @@ $deposits_results = $deposits_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
 // --- Busca Históricos de Jogadas ---
-// Adaptação: Se a coluna de data for diferente de created_at, ajuste aqui. Ex: played_at
-$plays_where = $plays_filter['where'] ? "AND REPLACE({$plays_filter['where']}, 'created_at', 'played_at')" : ""; // Substitui 'created_at' por 'played_at'
+// Agora usa $plays_filter['where'] diretamente, que já foi construído com 'played_at'
+$plays_where = $plays_filter['where'] ? "AND {$plays_filter['where']}" : "";
 $plays_query = "SELECT * FROM historicplay WHERE user_id = ? {$plays_where} ORDER BY played_at DESC LIMIT {$limit_results}";
 $plays_stmt = $pdo->prepare($plays_query);
 $plays_params = array_merge([$userId], $plays_filter['params']);
@@ -231,7 +233,7 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             margin-bottom: 1.5rem;
             font-size: 1.3rem;
             font-weight: 600;
-            display: flex; /* Para o ícone no título */
+            display: flex;
             align-items: center;
             gap: 0.5rem;
         }
@@ -239,10 +241,10 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
             gap: 1rem;
-            margin-bottom: 1.5rem; /* Espaço entre as grades de detalhes */
+            margin-bottom: 1.5rem;
         }
         .details-item {
-            background-color: var(--bg-dark); /* Fundo mais escuro para cada item de detalhe */
+            background-color: var(--bg-dark);
             padding: 1rem;
             border-radius: 6px;
             border: 1px solid var(--border-color);
@@ -258,9 +260,9 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             color: var(--text-primary);
             font-weight: 600;
         }
-        .details-item.balance span { color: var(--accent-green); } /* Cor verde para saldo */
-        .details-item.commission span { color: var(--accent-blue); } /* Cor azul para comissão */
-        .details-item.total-withdrawn span { color: var(--accent-red); } /* Cor vermelha para total sacado */
+        .details-item.balance span { color: var(--accent-green); }
+        .details-item.commission span { color: var(--accent-blue); }
+        .details-item.total-withdrawn span { color: var(--accent-red); }
 
         /* Formulário de Alterar Saldo */
         .form-inline {
@@ -268,7 +270,7 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             align-items: center;
             gap: 1rem;
             margin-top: 1.5rem;
-            flex-wrap: wrap; /* Para responsividade */
+            flex-wrap: wrap;
         }
         .form-inline label {
             color: var(--text-primary);
@@ -284,7 +286,7 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             font-size: 1rem;
             outline: none;
             transition: border-color 0.2s, box-shadow 0.2s;
-            max-width: 150px; /* Limita largura do input */
+            max-width: 150px;
         }
         .form-inline input[type="number"]:focus {
             border-color: var(--accent-blue);
@@ -322,7 +324,7 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             margin-bottom: 1.5rem;
             font-size: 1.3rem;
             font-weight: 600;
-            display: flex; /* Para o ícone no título */
+            display: flex;
             align-items: center;
             gap: 0.5rem;
             justify-content: space-between; /* Para alinhar filtro à direita */
@@ -341,19 +343,19 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             border-bottom: 1px solid var(--border-color);
         }
         .history-section thead tr { 
-            background-color: var(--bg-dark); /* Fundo do cabeçalho da tabela */
+            background-color: var(--bg-dark);
         }
         .history-section th { 
             font-weight: 600; 
             color: var(--text-secondary); 
             text-transform: uppercase; 
-            font-size: 0.8rem; /* Fonte menor para cabeçalhos */
+            font-size: 0.8rem;
         }
         .history-section tbody tr:hover { 
             background-color: #2c2c2c; 
         }
         .history-section tbody tr:last-child td {
-            border-bottom: none; /* Remove a borda da última linha */
+            border-bottom: none;
         }
         /* Estilos para células de status dentro das tabelas */
         .history-section .status-cell {
@@ -364,11 +366,10 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             font-weight: 600;
             text-transform: uppercase;
         }
-        /* Cores de status, alinhadas com as do financeiro.php */
-        .history-section .status-approved { background-color: rgba(63, 185, 80, 0.2); color: var(--accent-green); border: 1px solid var(--accent-green); }
-        .history-section .status-pending { background-color: rgba(255, 193, 7, 0.2); color: var(--accent-yellow); border: 1px solid var(--accent-yellow); }
-        .history-section .status-failed, .history-section .status-cancelled, .history-section .status-rejected { background-color: rgba(226, 76, 76, 0.2); color: var(--accent-red); border: 1px solid var(--accent-red); }
-        .history-section .status-processing { background-color: rgba(88, 166, 255, 0.2); color: var(--accent-blue); border: 1px solid var(--accent-blue); }
+        .status-approved { background-color: rgba(63, 185, 80, 0.2); color: var(--accent-green); border: 1px solid var(--accent-green); }
+        .status-pending { background-color: rgba(255, 193, 7, 0.2); color: var(--accent-yellow); border: 1px solid var(--accent-yellow); }
+        .status-failed, .status-cancelled, .status-rejected { background-color: rgba(226, 76, 76, 0.2); color: var(--accent-red); border: 1px solid var(--accent-red); }
+        .status-processing { background-color: rgba(88, 166, 255, 0.2); color: var(--accent-blue); border: 1px solid var(--accent-blue); }
 
         /* Mensagens "Sem dados" nas tabelas */
         .history-section .no-data-row td {
@@ -379,30 +380,32 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
         }
 
         /* Estilos para os filtros de período */
-        .card-filter { /* Reutiliza estilo do dashboard */
+        .card-filter { 
             display: flex;
             gap: 5px;
             background-color: var(--bg-dark);
             padding: 4px;
             border-radius: 6px;
         }
-        .card-filter a { /* Reutiliza estilo do dashboard */
+        .card-filter a { 
             text-decoration: none;
             color: var(--text-secondary);
             font-size: 0.75rem;
             padding: 4px 8px;
             border-radius: 4px;
             transition: all 0.2s;
+            white-space: nowrap; /* Evita quebra de linha em botões pequenos */
         }
         .card-filter a:hover {
             background-color: #30363d;
             color: var(--text-primary);
         }
-        .card-filter a.active { /* Reutiliza estilo do dashboard */
+        .card-filter a.active { 
             background-color: var(--accent-blue);
             color: #fff;
             font-weight: 600;
         }
+        /* Estilos Flatpickr */
         .flatpickr-calendar { background: #161B22; border-color: var(--border-color); border-radius: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); color: var(--text-primary); }
         .flatpickr-months .flatpickr-month, .flatpickr-current-month { color: inherit; fill: var(--text-primary); }
         .flatpickr-weekday { color: var(--accent-blue); }
@@ -411,7 +414,6 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
         .flatpickr-day.today { border-color: var(--accent-blue); }
         .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
         .flatpickr-day.inRange { background: rgba(88, 166, 255, 0.2); border-color: transparent; box-shadow: -5px 0 0 rgba(88, 166, 255, 0.2), 5px 0 0 rgba(88, 166, 255, 0.2); }
-
     </style>
 </head>
 <body>
@@ -613,18 +615,14 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
                         const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
                         const paramPrefix = instance.element.dataset.paramPrefix;
                         
-                        // Obtenha os parâmetros da URL atual
                         const url = new URL(window.location.href);
                         
-                        // Atualize os parâmetros de período e data personalizada
                         url.searchParams.set(paramPrefix, 'custom');
                         url.searchParams.set(paramPrefix + '_start', startDate);
                         url.searchParams.set(paramPrefix + '_end', endDate);
                         
-                        // Certifique-se de que o user_id seja mantido
-                        if (!url.searchParams.has('id')) {
-                            url.searchParams.set('id', <?= json_encode($userId) ?>); // Adiciona o ID do usuário se não estiver presente
-                        }
+                        // Garante que o user_id seja mantido
+                        url.searchParams.set('id', <?= json_encode($userId) ?>); // Sempre define o ID do usuário
 
                         window.location.href = url.toString();
                     }
@@ -632,36 +630,10 @@ $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
             });
 
             // --- LÓGICA PARA FILTROS HOJE/SEMANA/MÊS/TODO PERÍODO ---
-            document.querySelectorAll('.card-filter a').forEach(link => {
-                // Ignora os links de data, pois o Flatpickr já cuida deles
-                if (link.classList.contains('date-picker-trigger')) return;
-
-                link.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    
-                    const currentUrl = new URL(window.location.href);
-                    const linkParams = new URLSearchParams(link.search); // Pega os parâmetros do link clicado
-
-                    // Identifica qual é o prefixo de parâmetro (ex: 'deposits_period')
-                    const newParamKey = [...linkParams.keys()][0];
-                    const newParamValue = linkParams.get(newParamKey);
-                    const paramPrefix = newParamKey.replace('_period', ''); // ex: 'deposits'
-
-                    // Remove os parâmetros de data personalizada para ESTE filtro específico
-                    currentUrl.searchParams.delete(paramPrefix + '_period_start');
-                    currentUrl.searchParams.delete(paramPrefix + '_period_end');
-                    
-                    // Adiciona/atualiza o parâmetro principal do filtro
-                    currentUrl.searchParams.set(newParamKey, newParamValue);
-
-                    // Garante que o user_id seja mantido
-                    if (!currentUrl.searchParams.has('id')) {
-                        currentUrl.searchParams.set('id', <?= json_encode($userId) ?>);
-                    }
-                    
-                    window.location.href = currentUrl.toString();
-                });
-            });
+            // Como o PHP agora gera URLs completas e corretas nos 'href',
+            // não precisamos de JavaScript para manipular esses links.
+            // O navegador fará a navegação direta, e o PHP no próximo carregamento
+            // definirá a classe 'active' corretamente.
         });
     </script>
 </body>
