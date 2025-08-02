@@ -11,10 +11,10 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'financeiro'; // Define a página atual para o menu de navegação lateral
 
 // Define a visualização atual
-// Views: 'overview', 'deposits_by_user', 'user_deposits', 'withdrawals_by_user', 'user_withdrawals', 'all_withdrawals'
+// Views: 'overview', 'deposits_by_user', 'user_deposits', 'withdrawals_by_user', 'user_withdrawals'
 $view = $_GET['view'] ?? 'overview';
 $user_id_selected = $_GET['user_id'] ?? null;
-$withdrawal_id_selected = $_GET['withdrawal_id'] ?? null; // Para aprovar/rejeitar saques individuais
+// $withdrawal_id_selected não é mais necessário aqui, é tratado na API
 
 $data = []; // Variável para armazenar os dados de qualquer visualização
 
@@ -120,19 +120,7 @@ try {
             }
             break;
 
-        case 'all_withdrawals': // Antiga 'withdrawals' renomeada para clareza
-            // Busca TODAS as solicitações de saque (pendentes, aprovadas, rejeitadas)
-            $all_withdrawals_stmt = $pdo->query("
-                SELECT
-                    w.id, w.user_id, w.amount, w.pix_key_type, w.pix_key, w.status, w.created_at, w.rejection_reason,
-                    u.name as user_name, u.email as user_email, u.document as user_document, u.phone as user_phone
-                FROM withdrawals w
-                JOIN users u ON w.user_id = u.id
-                ORDER BY w.created_at DESC
-                LIMIT 100 -- Limita para não sobrecarregar
-            ");
-            $data['all_withdrawals'] = $all_withdrawals_stmt->fetchAll(PDO::FETCH_ASSOC);
-            break;
+        // REMOVIDA A VIEW 'all_withdrawals'
     }
 
 } catch (PDOException $e) {
@@ -634,11 +622,7 @@ try {
                         <i class="bi bi-credit-card-2-front icon"></i>
                         <span>Solicitações de Saque</span>
                     </a>
-                    <a href="index.php?page=financeiro&view=all_withdrawals" class="option-button">
-                        <i class="bi bi-file-earmark-bar-graph icon"></i>
-                        <span>Histórico de Saques</span>
-                    </a>
-                </div>
+                    </div>
 
             <?php elseif ($view === 'deposits_by_user'): ?>
                 <a href="index.php?page=financeiro" class="back-button"><i class="bi bi-arrow-left"></i> Voltar às Opções</a>
@@ -821,74 +805,7 @@ try {
                     <?php endif; ?>
                 </div>
 
-            <?php elseif ($view === 'all_withdrawals'): // NOVA TELA: HISTÓRICO DE TODOS OS SAQUES (PENDENTES E JÁ PROCESSADOS) ?>
-                <a href="index.php?page=financeiro" class="back-button"><i class="bi bi-arrow-left"></i> Voltar às Opções</a>
-                <h2>Histórico de Saques</h2>
-                <p class="text-secondary">Mostrando todos os saques, incluindo pendentes, aprovados e rejeitados.</p>
-
-                <div class="transaction-cards-grid">
-                    <?php if (!empty($data['all_withdrawals'])): ?>
-                        <?php foreach ($data['all_withdrawals'] as $withdrawal):
-                            $withdrawal_date = date('d/m/Y H:i', strtotime($withdrawal['created_at']));
-                            $status_class = 'status-' . strtolower(str_replace(' ', '-', $withdrawal['status']));
-
-                            // Formatando a chave PIX para exibição
-                            $display_pix_key = htmlspecialchars($withdrawal['pix_key']);
-                            if ($withdrawal['pix_key_type'] == 'cpf' && strlen($display_pix_key) == 11) {
-                                $display_pix_key = substr($display_pix_key, 0, 3) . '.' .
-                                                   substr($display_pix_key, 3, 3) . '.' .
-                                                   substr($display_pix_key, 6, 3) . '-' .
-                                                   substr($display_pix_key, 9, 2);
-                            } elseif ($withdrawal['pix_key_type'] == 'phone' && (strlen($display_pix_key) == 10 || strlen($display_pix_key) == 11)) {
-                                if (strlen($display_pix_key) == 11) {
-                                    $display_pix_key = '(' . substr($display_pix_key, 0, 2) . ') ' .
-                                                       substr($display_pix_key, 2, 5) . '-' .
-                                                       substr($display_pix_key, 7, 4);
-                                } else { // 10 dígitos
-                                    $display_pix_key = '(' . substr($display_pix_key, 0, 2) . ') ' .
-                                                       substr($display_pix_key, 2, 4) . '-' .
-                                                       substr($display_pix_key, 6, 4);
-                                }
-                            } elseif ($withdrawal['pix_key_type'] == 'cnpj' && strlen($display_pix_key) == 14) {
-                                $display_pix_key = substr($display_pix_key, 0, 2) . '.' .
-                                                   substr($display_pix_key, 2, 3) . '.' .
-                                                   substr($display_pix_key, 5, 3) . '/' .
-                                                   substr($display_pix_key, 8, 4) . '-' .
-                                                   substr($display_pix_key, 12, 2);
-                            }
-                        ?>
-                            <div class="transaction-card">
-                                <div class="transaction-card-header">
-                                    <i class="bi bi-credit-card-2-front transaction-icon"></i>
-                                    <span class="transaction-id">Saque ID: <?= htmlspecialchars($withdrawal['id']) ?></span>
-                                </div>
-                                <div class="transaction-card-info">
-                                    <p><i class="bi bi-person"></i> <strong>Usuário:</strong> <a href="index.php?page=usuarios&id=<?= $withdrawal['user_id'] ?>" class="user-link"><?= htmlspecialchars($withdrawal['user_name']) ?></a></p>
-                                    <p><i class="bi bi-envelope"></i> <strong>Email:</strong> <?= htmlspecialchars($withdrawal['user_email']) ?></p>
-                                    <p><i class="bi bi-file-earmark-person"></i> <strong>CPF:</strong> <?= htmlspecialchars($withdrawal['user_document']) ?></p>
-                                    <p><i class="bi bi-key"></i> <strong>Chave PIX:</strong> <?= htmlspecialchars(strtoupper($withdrawal['pix_key_type'])) ?> - <?= $display_pix_key ?></p>
-                                    <p><i class="bi bi-calendar-event"></i> <strong>Data:</strong> <?= $withdrawal_date ?></p>
-                                    <?php if ($withdrawal['rejection_reason']): ?>
-                                    <p><i class="bi bi-exclamation-triangle"></i> <strong>Motivo Rejeição:</strong> <span style="color: var(--accent-red);"><?= htmlspecialchars($withdrawal['rejection_reason']) ?></span></p>
-                                    <?php endif; ?>
-                                </div>
-                                <div class="transaction-card-amount withdrawal">
-                                    <span>Valor Solicitado:</span> R$ <?= number_format($withdrawal['amount'], 2, ',', '.') ?>
-                                </div>
-                                <span class="transaction-card-status <?= $status_class ?>">
-                                    <?= htmlspecialchars($withdrawal['status']) ?>
-                                </span>
-                                </div>
-                        <?php endforeach; ?>
-                    <?php else: ?>
-                        <div class="no-data-found">
-                            <i class="bi bi-credit-card-2-front"></i>
-                            <p>Nenhum saque encontrado no histórico.</p>
-                        </div>
-                    <?php endif; ?>
-                </div>
-
-            <?php endif; ?>
+            <?php endif; /* REMOVIDA A VIEW 'all_withdrawals' */ ?>
         </main>
     </div>
 
@@ -934,8 +851,9 @@ try {
                              noDataFoundMessage.style.display = 'none';
                         } else if (filter === '' && userCards.length === 0) {
                             // Restaurar mensagem original se nenhum usuário com depósitos/saques existir
+                            // Aqui o texto deve ser genérico o suficiente para ambos os contextos ou ser dinâmico
                             noDataFoundMessage.style.display = 'block';
-                            noDataFoundMessage.innerHTML = '<i class="bi bi-people"></i><p>Nenhum usuário com depósitos/saques pendentes encontrados.</p>'; // Mensagem ajustada para o contexto
+                            noDataFoundMessage.innerHTML = '<i class="bi bi-people"></i><p>Nenhum usuário encontrado.</p>';
                         }
                     }
                 });
@@ -983,13 +901,16 @@ try {
                 button.addEventListener('click', function() {
                     const transactionId = this.dataset.transactionId;
                     const userId = this.dataset.userId;
-                    const userName = document.querySelector('h2').textContent.replace('Depósitos de ', ''); // Pega o nome da H2
+                    // Corrigido: Busca o nome do usuário a partir do próprio card da transação
+                    const userNameElement = this.closest('.transaction-card').querySelector('.user-link');
+                    const userName = userNameElement ? userNameElement.textContent : 'este usuário';
+
                     const message = `Tem certeza que deseja EXCLUIR o depósito ID <strong>${transactionId}</strong> do usuário <strong>${userName}</strong>? \nEsta ação é irreversível e afetará os registros financeiros.`;
 
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/delete_transaction.php'; // Script para processar exclusão
+                        form.action = '/delete_transaction.php';
 
                         const inputAction = document.createElement('input');
                         inputAction.type = 'hidden';
@@ -1032,7 +953,7 @@ try {
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/delete_transaction.php'; // Script para processar exclusão
+                        form.action = '/delete_transaction.php';
 
                         const inputAction = document.createElement('input');
                         inputAction.type = 'hidden';
@@ -1058,19 +979,23 @@ try {
                 });
             }
 
-            // 3. Aprovar/Rejeitar Saque (EXISTENTE, mas com nova lógica de redirecionamento)
+            // 3. Aprovar/Rejeitar Saque (EXISTENTE, LÓGICA DE CONSOLER DE ERRO AQUI)
             document.querySelectorAll('.approve-btn, .reject-btn').forEach(button => {
                 button.addEventListener('click', function() {
                     const withdrawalId = this.dataset.withdrawalId;
                     const userId = this.dataset.userId;
                     const amount = this.dataset.amount;
-                    const actionType = this.dataset.actionType; // 'approve_withdrawal' ou 'reject_withdrawal'
+                    const actionType = this.dataset.actionType;
                     const isApprove = actionType === 'approve_withdrawal';
 
                     const messageAction = isApprove ? 'APROVAR' : 'REJEITAR';
                     const confirmButtonText = isApprove ? 'Aprovar Saque' : 'Rejeitar Saque';
                     const messageColor = isApprove ? 'var(--accent-green)' : 'var(--accent-red)';
-                    const userName = this.closest('.transaction-card-info').querySelector('.user-link').textContent; // Pegar nome do usuário do card
+
+                    // CORREÇÃO: Acessar .user-link de forma mais segura
+                    const parentCard = this.closest('.transaction-card');
+                    const userNameElement = parentCard ? parentCard.querySelector('.user-link') : null;
+                    const userName = userNameElement ? userNameElement.textContent : 'usuário desconhecido';
 
                     let message = `Tem certeza que deseja <strong style="color: ${messageColor};">${messageAction}</strong> o saque ID <strong>${withdrawalId}</strong>, no valor de R$ <strong>${Number(amount).toFixed(2).replace('.', ',')}</strong>, solicitado por <strong>${userName}</strong>?`;
 
@@ -1090,7 +1015,6 @@ try {
                             }
                         }
 
-                        // Envia a requisição para a API de processamento de saque no admin
                         const apiResponse = await fetch('/admin_process_withdrawal.php', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
@@ -1105,10 +1029,8 @@ try {
                         const result = await apiResponse.json();
 
                         if (result.success) {
-                            // Redireciona para a view 'user_withdrawals' do usuário específico
                             window.location.href = `index.php?page=financeiro&view=user_withdrawals&user_id=${userId}&status=success&action=${actionType}&message=${encodeURIComponent(result.message)}`;
                         } else {
-                            // Redireciona para a view 'user_withdrawals' com erro
                             window.location.href = `index.php?page=financeiro&view=user_withdrawals&user_id=${userId}&status=error&message=${encodeURIComponent(result.message || 'Erro ao processar a solicitação de saque.')}`;
                         }
                     }, confirmButtonText);
