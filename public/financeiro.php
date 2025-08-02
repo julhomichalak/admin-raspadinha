@@ -14,7 +14,8 @@ $page = 'financeiro'; // Define a página atual para o menu de navegação later
 // Views: 'overview', 'deposits_by_user', 'user_deposits', 'withdrawals_by_user', 'user_withdrawals'
 $view = $_GET['view'] ?? 'overview';
 $user_id_selected = $_GET['user_id'] ?? null;
-// $withdrawal_id_selected não é mais necessário aqui, é tratado na API
+$selected_withdrawal_status_filter = $_GET['withdrawal_status_filter'] ?? 'all'; // Novo filtro de status para user_withdrawals
+
 
 $data = []; // Variável para armazenar os dados de qualquer visualização
 
@@ -27,14 +28,16 @@ if (isset($_GET['status'])) {
         $message_type = 'success';
         if (isset($_GET['message'])) {
             $message = htmlspecialchars($_GET['message']);
-        } else if ($_GET['action'] === 'deposit_deleted') {
-            $message = 'Depósito excluído com sucesso!';
-        } else if ($_GET['action'] === 'all_deposits_deleted') {
-            $message = 'Todos os depósitos do usuário foram excluídos com sucesso!';
-        } else if ($_GET['action'] === 'withdrawal_approved') {
-            $message = 'Saque aprovado com sucesso!';
-        } else if ($_GET['action'] === 'withdrawal_rejected') {
-            $message = 'Saque rejeitado com sucesso!';
+        } else if (isset($_GET['action'])) { // Use isset($_GET['action']) para verificar qual ação resultou em sucesso
+            if ($_GET['action'] === 'deposit_deleted') {
+                $message = 'Depósito excluído com sucesso!';
+            } else if ($_GET['action'] === 'all_deposits_deleted') {
+                $message = 'Todos os depósitos do usuário foram excluídos com sucesso!';
+            } else if ($_GET['action'] === 'withdrawal_approved') {
+                $message = 'Saque aprovado com sucesso!';
+            } else if ($_GET['action'] === 'withdrawal_rejected') {
+                $message = 'Saque rejeitado com sucesso!';
+            }
         }
     } elseif ($_GET['status'] === 'error') {
         $message_type = 'error';
@@ -85,7 +88,8 @@ try {
             }
             break;
 
-        case 'withdrawals_by_user': // NOVA VIEW: Lista usuários com saques PENDENTES
+        case 'withdrawals_by_user':
+            // Busca usuários que têm pelo menos um saque PENDENTE
             $users_with_pending_withdrawals_stmt = $pdo->query("
                 SELECT DISTINCT u.id, u.name, u.email, u.created_at
                 FROM users u
@@ -96,11 +100,17 @@ try {
             $data['users_with_pending_withdrawals'] = $users_with_pending_withdrawals_stmt->fetchAll(PDO::FETCH_ASSOC);
             break;
 
-        case 'user_withdrawals': // NOVA VIEW: Lista saques PENDENTES de um usuário específico
+        case 'user_withdrawals':
             if ($user_id_selected && is_numeric($user_id_selected)) {
                 $user_name_stmt = $pdo->prepare("SELECT name FROM users WHERE id = ?");
                 $user_name_stmt->execute([$user_id_selected]);
                 $data['selected_user_name'] = $user_name_stmt->fetchColumn();
+
+                // Lógica para filtrar por status de saque (TODOS, PENDENTES, APROVADOS, REJEITADOS)
+                $withdrawal_status_condition = "";
+                if ($selected_withdrawal_status_filter !== 'all') {
+                    $withdrawal_status_condition = " AND w.status = '" . strtoupper($selected_withdrawal_status_filter) . "'";
+                }
 
                 $user_withdrawals_stmt = $pdo->prepare("
                     SELECT
@@ -109,7 +119,7 @@ try {
                         w.rejection_reason
                     FROM withdrawals w
                     JOIN users u ON w.user_id = u.id
-                    WHERE w.user_id = ? AND w.status = 'PENDING'
+                    WHERE w.user_id = ? {$withdrawal_status_condition}
                     ORDER BY w.created_at DESC
                 ");
                 $user_withdrawals_stmt->execute([$user_id_selected]);
@@ -119,8 +129,7 @@ try {
                 exit();
             }
             break;
-
-        // REMOVIDA A VIEW 'all_withdrawals'
+            // A view 'all_withdrawals' foi removida conforme solicitado.
     }
 
 } catch (PDOException $e) {
@@ -285,11 +294,12 @@ try {
             position: relative;
             overflow: hidden;
         }
+        /* Remover o ::before do hover para .transaction-card nos saques, se desejar */
         .transaction-card:hover {
             transform: translateY(-5px);
             box-shadow: 0 8px 15px rgba(0, 0, 0, 0.3);
         }
-        .transaction-card::before {
+        .transaction-card::before { /* Manter para depósitos */
             content: '';
             position: absolute;
             top: -2px;
@@ -303,9 +313,13 @@ try {
             transition: opacity 0.3s ease-in-out;
             border-radius: 12px;
         }
-        .transaction-card:hover::before {
-            opacity: 0.6;
+        /* Overrides para saques: remover o efeito de glow para saques */
+        .transaction-card.withdrawal-card:hover::before {
+             opacity: 0; /* Desliga o glow para cards de saque */
         }
+        /* Ou, se quiser um glow diferente para saques, defina outro aqui */
+
+
         .transaction-card-header {
             display: flex;
             align-items: center;
@@ -622,7 +636,7 @@ try {
                         <i class="bi bi-credit-card-2-front icon"></i>
                         <span>Solicitações de Saque</span>
                     </a>
-                    </div>
+                </div>
 
             <?php elseif ($view === 'deposits_by_user'): ?>
                 <a href="index.php?page=financeiro" class="back-button"><i class="bi bi-arrow-left"></i> Voltar às Opções</a>
@@ -699,7 +713,7 @@ try {
                     <?php endif; ?>
                 </div>
 
-            <?php elseif ($view === 'withdrawals_by_user'): // NOVA TELA: LISTA USUÁRIOS COM SAQUES PENDENTES ?>
+            <?php elseif ($view === 'withdrawals_by_user'): // TELA: LISTA USUÁRIOS COM SAQUES PENDENTES ?>
                 <a href="index.php?page=financeiro" class="back-button"><i class="bi bi-arrow-left"></i> Voltar às Opções</a>
                 <h2>Usuários com Saques Pendentes</h2>
                 <input type="text" id="user-search-input" placeholder="Buscar usuário por nome ou email...">
@@ -724,9 +738,21 @@ try {
                     <?php endif; ?>
                 </div>
 
-            <?php elseif ($view === 'user_withdrawals'): // NOVA TELA: SAQUES PENDENTES DE UM USUÁRIO ESPECÍFICO ?>
+            <?php elseif ($view === 'user_withdrawals'): // TELA: SAQUES DE UM USUÁRIO ESPECÍFICO (PENDENTES E PROCESSADOS) ?>
                 <a href="index.php?page=financeiro&view=withdrawals_by_user" class="back-button"><i class="bi bi-arrow-left"></i> Voltar à Lista de Saques por Usuário</a>
-                <h2>Saques Pendentes de <?= htmlspecialchars($data['selected_user_name'] ?? 'Usuário Desconhecido') ?></h2>
+                <h2>Saques de <?= htmlspecialchars($data['selected_user_name'] ?? 'Usuário Desconhecido') ?></h2>
+
+                <div class="status-select-filter" style="margin-bottom: 1.5rem;">
+                    <a href="?<?= http_build_query(array_merge($_GET, ['withdrawal_status_filter' => 'all', 'user_id' => $user_id_selected])) ?>"
+                       class="<?= $selected_withdrawal_status_filter === 'all' ? 'active' : '' ?>">Todos</a>
+                    <a href="?<?= http_build_query(array_merge($_GET, ['withdrawal_status_filter' => 'pending', 'user_id' => $user_id_selected])) ?>"
+                       class="<?= $selected_withdrawal_status_filter === 'pending' ? 'active' : '' ?>">Pendentes</a>
+                    <a href="?<?= http_build_query(array_merge($_GET, ['withdrawal_status_filter' => 'approved', 'user_id' => $user_id_selected])) ?>"
+                       class="<?= $selected_withdrawal_status_filter === 'approved' ? 'active' : '' ?>">Aprovados</a>
+                    <a href="?<?= http_build_query(array_merge($_GET, ['withdrawal_status_filter' => 'rejected', 'user_id' => $user_id_selected])) ?>"
+                       class="<?= $selected_withdrawal_status_filter === 'rejected' ? 'active' : '' ?>">Rejeitados</a>
+                </div>
+
 
                 <div class="transaction-cards-grid">
                     <?php if (!empty($data['user_withdrawals'])): ?>
@@ -770,6 +796,9 @@ try {
                                     <p><i class="bi bi-file-earmark-person"></i> <strong>CPF:</strong> <?= htmlspecialchars($withdrawal['user_document']) ?></p>
                                     <p><i class="bi bi-key"></i> <strong>Chave PIX:</strong> <?= htmlspecialchars(strtoupper($withdrawal['pix_key_type'])) ?> - <?= $display_pix_key ?></p>
                                     <p><i class="bi bi-calendar-event"></i> <strong>Data:</strong> <?= $withdrawal_date ?></p>
+                                    <?php if ($withdrawal['rejection_reason']): ?>
+                                    <p><i class="bi bi-exclamation-triangle"></i> <strong>Motivo Rejeição:</strong> <span style="color: var(--accent-red);"><?= htmlspecialchars($withdrawal['rejection_reason']) ?></span></p>
+                                    <?php endif; ?>
                                 </div>
                                 <div class="transaction-card-amount withdrawal">
                                     <span>Valor Solicitado:</span> R$ <?= number_format($withdrawal['amount'], 2, ',', '.') ?>
@@ -777,7 +806,7 @@ try {
                                 <span class="transaction-card-status <?= $status_class ?>">
                                     <?= htmlspecialchars($withdrawal['status']) ?>
                                 </span>
-                                <?php if ($withdrawal['status'] === 'PENDING'): ?>
+                                <?php if ($withdrawal['status'] === 'PENDING'): // Botões de ação só aparecem se o status for PENDING ?>
                                 <div class="transaction-card-actions">
                                     <button type="button" class="action-button approve-btn"
                                             data-withdrawal-id="<?= htmlspecialchars($withdrawal['id']) ?>"
@@ -800,12 +829,12 @@ try {
                     <?php else: ?>
                         <div class="no-data-found">
                             <i class="bi bi-credit-card-2-front"></i>
-                            <p>Nenhuma solicitação de saque pendente para este usuário.</p>
+                            <p>Nenhuma solicitação de saque encontrada para este usuário e filtro de status.</p>
                         </div>
                     <?php endif; ?>
                 </div>
 
-            <?php endif; /* REMOVIDA A VIEW 'all_withdrawals' */ ?>
+            <?php endif; ?>
         </main>
     </div>
 
@@ -851,9 +880,13 @@ try {
                              noDataFoundMessage.style.display = 'none';
                         } else if (filter === '' && userCards.length === 0) {
                             // Restaurar mensagem original se nenhum usuário com depósitos/saques existir
-                            // Aqui o texto deve ser genérico o suficiente para ambos os contextos ou ser dinâmico
+                            const currentView = new URLSearchParams(window.location.search).get('view');
+                            if (currentView === 'withdrawals_by_user') {
+                                noDataFoundMessage.innerHTML = '<i class="bi bi-people"></i><p>Nenhum usuário com saques pendentes encontrados.</p>';
+                            } else { // deposits_by_user
+                                noDataFoundMessage.innerHTML = '<i class="bi bi-people"></i><p>Nenhum usuário com depósitos encontrados.</p>';
+                            }
                             noDataFoundMessage.style.display = 'block';
-                            noDataFoundMessage.innerHTML = '<i class="bi bi-people"></i><p>Nenhum usuário encontrado.</p>';
                         }
                     }
                 });
@@ -901,7 +934,6 @@ try {
                 button.addEventListener('click', function() {
                     const transactionId = this.dataset.transactionId;
                     const userId = this.dataset.userId;
-                    // Corrigido: Busca o nome do usuário a partir do próprio card da transação
                     const userNameElement = this.closest('.transaction-card').querySelector('.user-link');
                     const userName = userNameElement ? userNameElement.textContent : 'este usuário';
 
@@ -979,7 +1011,7 @@ try {
                 });
             }
 
-            // 3. Aprovar/Rejeitar Saque (EXISTENTE, LÓGICA DE CONSOLER DE ERRO AQUI)
+            // 3. Aprovar/Rejeitar Saque
             document.querySelectorAll('.approve-btn, .reject-btn').forEach(button => {
                 button.addEventListener('click', function() {
                     const withdrawalId = this.dataset.withdrawalId;
@@ -992,10 +1024,10 @@ try {
                     const confirmButtonText = isApprove ? 'Aprovar Saque' : 'Rejeitar Saque';
                     const messageColor = isApprove ? 'var(--accent-green)' : 'var(--accent-red)';
 
-                    // CORREÇÃO: Acessar .user-link de forma mais segura
+                    // CORREÇÃO: Acessar o user-link de forma mais segura e flexível
                     const parentCard = this.closest('.transaction-card');
-                    const userNameElement = parentCard ? parentCard.querySelector('.user-link') : null;
-                    const userName = userNameElement ? userNameElement.textContent : 'usuário desconhecido';
+                    const userNameElement = parentCard ? parentCard.querySelector('.transaction-card-info p strong') : null; // Pega o strong dentro do p do usuário
+                    let userName = userNameElement ? userNameElement.textContent : 'usuário desconhecido';
 
                     let message = `Tem certeza que deseja <strong style="color: ${messageColor};">${messageAction}</strong> o saque ID <strong>${withdrawalId}</strong>, no valor de R$ <strong>${Number(amount).toFixed(2).replace('.', ',')}</strong>, solicitado por <strong>${userName}</strong>?`;
 
@@ -1029,9 +1061,13 @@ try {
                         const result = await apiResponse.json();
 
                         if (result.success) {
-                            window.location.href = `index.php?page=financeiro&view=user_withdrawals&user_id=${userId}&status=success&action=${actionType}&message=${encodeURIComponent(result.message)}`;
+                            // Mantém o filtro de status atual ao redirecionar
+                            const currentWithdrawalStatusFilter = new URLSearchParams(window.location.search).get('withdrawal_status_filter') || 'all';
+                            window.location.href = `index.php?page=financeiro&view=user_withdrawals&user_id=${userId}&withdrawal_status_filter=${currentWithdrawalStatusFilter}&status=success&message=${encodeURIComponent(result.message)}`;
                         } else {
-                            window.location.href = `index.php?page=financeiro&view=user_withdrawals&user_id=${userId}&status=error&message=${encodeURIComponent(result.message || 'Erro ao processar a solicitação de saque.')}`;
+                            // Mantém o filtro de status atual ao redirecionar
+                            const currentWithdrawalStatusFilter = new URLSearchParams(window.location.search).get('withdrawal_status_filter') || 'all';
+                            window.location.href = `index.php?page=financeiro&view=user_withdrawals&user_id=${userId}&withdrawal_status_filter=${currentWithdrawalStatusFilter}&status=error&message=${encodeURIComponent(result.message || 'Erro ao processar a solicitação de saque.')}`;
                         }
                     }, confirmButtonText);
                 });
