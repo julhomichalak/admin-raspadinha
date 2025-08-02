@@ -148,10 +148,10 @@ $total_deposits_detail = $total_deposits_detail_count_stmt->fetchColumn();
 $limit_deposits_detail_results = 5;
 $deposits_detail_pagination = get_pagination_params($total_deposits_detail, $limit_deposits_detail_results, 'deposits_detail_page');
 
-// Busca as transações para o card de detalhes de depósitos
+// BUSCA AS TRANSAÇÕES PARA O CARD DE DETALHES DE DEPÓSITOS (AGORA COM EMAIL)
 $deposits_detail_stmt = $pdo->prepare("
     SELECT
-        t.id, t.amount, t.status, t.created_at, u.name as user_name, u.id as user_id
+        t.id, t.amount, t.status, t.created_at, u.email as user_email, u.id as user_id
     FROM transactions t
     JOIN users u ON t.user_id = u.id
     WHERE t.amount > 0 {$deposit_detail_status_condition} {$all_deposits_detail_where}
@@ -177,12 +177,12 @@ $new_users_in_period = $new_users_count_stmt->fetchColumn();
 // Total de Usuários Cadastrados (geral)
 $total_registered_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 
-// **AJUSTE AQUI:** Total de Depósitos Aprovados (contagem de transações para o período selecionado)
+// Total de Depósitos Aprovados (contagem de transações para o período selecionado)
 $approved_deposits_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE status = 'APPROVED' {$new_users_where}");
 $approved_deposits_count_stmt->execute($new_users_params);
 $users_with_approved_deposits_count = $approved_deposits_count_stmt->fetchColumn();
 
-// **AJUSTE AQUI:** Total de Depósitos Pendentes (contagem de transações para o período selecionado)
+// Total de Depósitos Pendentes (contagem de transações para o período selecionado)
 $pending_deposits_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE status = 'PENDING' {$new_users_where}");
 $pending_deposits_count_stmt->execute($new_users_params);
 $users_with_pending_deposits_count = $pending_deposits_count_stmt->fetchColumn();
@@ -209,6 +209,29 @@ $admin_users_count = 0; // Por padrão, se não tiver 'is_admin' ou 'role' para 
 // $admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE is_admin = TRUE")->fetchColumn();
 // Exemplo se tiver 'role' como 'admin':
 // $admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE role = 'admin'")->fetchColumn();
+
+
+// --- Dados para o Novo Card de Relatório de Afiliados ---
+
+// Contagem de usuários que indicaram alguém (ou seja, são referenciadores)
+$users_who_referred_count = $pdo->query("SELECT COUNT(DISTINCT referrer_id) FROM users WHERE referrer_id IS NOT NULL")->fetchColumn();
+
+// Total de afiliados "ativos" globalmente (com pelo menos 1 depósito aprovado e que são referenciados)
+$total_active_affiliates_globally = $pdo->query("SELECT COUNT(DISTINCT a.id) FROM users a JOIN transactions t ON a.id = t.user_id WHERE t.status = 'APPROVED' AND a.referrer_id IS NOT NULL")->fetchColumn();
+
+// Top 5 usuários com mais afiliados ATIVOS (com pelo menos 1 depósito aprovado)
+// Nota: a.id é o id do afiliado, u.id é o id do referenciador
+$top_referrers_stmt = $pdo->query("
+    SELECT u.id, u.name, u.email, COUNT(DISTINCT a.id) AS active_affiliates_count
+    FROM users u
+    JOIN users a ON u.id = a.referrer_id
+    JOIN transactions t ON a.id = t.user_id
+    WHERE t.status = 'APPROVED'
+    GROUP BY u.id, u.name, u.email
+    ORDER BY active_affiliates_count DESC
+    LIMIT 5
+");
+$top_referrers = $top_referrers_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
 // --- Dados para Gráfico de Novos Usuários no Mês (Original) ---
@@ -240,6 +263,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             --accent-yellow: #FFC107;
             --user-blue: #00BFFF; /* Um azul para stats de usuário */
             --user-green: #6EEB83; /* Um verde mais claro */
+            --affiliate-orange: #FF8C00; /* Laranja para afiliados */
         }
 
         * { box-sizing: border-box; }
@@ -265,12 +289,13 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         /* Estilos de Cards para Relatórios */
         .report-grid-area {
             display: grid;
-            /* Definindo a grid para 3 colunas e alocando as áreas dos cards */
+            /* Definindo a grid e alocando as áreas dos cards */
             grid-template-areas:
-                "total_revenue      faturamento_period  saques_aprovados"
-                "deposits_details    users_stats         users_stats" /* Ajustado: users_stats ocupa 2 colunas */
-                "deposits_details    users_chart         users_chart"; /* Ajustado: users_chart ocupa 2 colunas */
-            grid-template-columns: 1fr 1fr 1fr; /* Coluna da esquerda (deposits_details) normal (1 parte) */
+                "total_revenue       faturamento_period  saques_aprovados"
+                "deposits_details    users_stats         users_stats"
+                "affiliate_report    users_chart         users_chart" /* Nova área de afiliados */
+                "pending_withdrawals pending_withdrawals pending_withdrawals"; /* Nova área de saques pendentes */
+            grid-template-columns: 1fr 1fr 1fr; /* 3 colunas */
             gap: 1.5rem;
             margin-bottom: 2rem;
         }
@@ -282,6 +307,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .report-card.deposits-details { grid-area: deposits_details; }
         .report-card.users-stats { grid-area: users_stats; }
         .chart-container.users-chart { grid-area: users_chart; }
+        .report-card.affiliate-report { grid-area: affiliate_report; } /* Nova área */
+        .report-card.pending-withdrawals { grid-area: pending_withdrawals; } /* Nova área */
+
 
         /* Responsividade para a grid de relatórios */
         @media (max-width: 1200px) {
@@ -291,7 +319,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     "saques_aprovados   saques_aprovados"
                     "deposits_details   deposits_details"
                     "users_stats        users_stats"
-                    "users_chart        users_chart";
+                    "affiliate_report   affiliate_report" /* Em telas menores, ocupa a largura total */
+                    "users_chart        users_chart"
+                    "pending_withdrawals pending_withdrawals";
                 grid-template-columns: 1fr 1fr;
             }
         }
@@ -303,7 +333,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     "saques_aprovados"
                     "deposits_details"
                     "users_stats"
-                    "users_chart";
+                    "affiliate_report"
+                    "users_chart"
+                    "pending_withdrawals";
                 grid-template-columns: 1fr;
             }
         }
@@ -447,44 +479,45 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         }
 
         /* Estilos para Tabela de Transações no Card de Detalhes de Depósitos */
-        .deposits-detail-table-wrapper {
+        .deposits-detail-table-wrapper, .affiliate-table-wrapper {
             margin-top: 1rem;
             flex-grow: 1;
             overflow-y: auto;
             max-height: 250px;
             padding-right: 5px;
         }
-        .deposits-detail-table-wrapper::-webkit-scrollbar { width: 8px; }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-track { background: var(--bg-dark); border-radius: 10px; }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 10px; }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
+        .deposits-detail-table-wrapper::-webkit-scrollbar, .affiliate-table-wrapper::-webkit-scrollbar { width: 8px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-track, .affiliate-table-wrapper::-webkit-scrollbar-track { background: var(--bg-dark); border-radius: 10px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb, .affiliate-table-wrapper::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 10px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb:hover, .affiliate-table-wrapper::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
 
-        .deposits-detail-table {
+        .deposits-detail-table, .affiliate-table {
             width: 100%;
             border-collapse: collapse;
             font-size: 0.85rem;
             text-align: left;
         }
-        .deposits-detail-table th, .deposits-detail-table td {
+        .deposits-detail-table th, .deposits-detail-table td,
+        .affiliate-table th, .affiliate-table td {
             padding: 8px 10px;
             border-bottom: 1px solid var(--border-color);
             white-space: nowrap;
         }
-        .deposits-detail-table thead tr { background-color: var(--bg-dark); }
-        .deposits-detail-table th {
+        .deposits-detail-table thead tr, .affiliate-table thead tr { background-color: var(--bg-dark); }
+        .deposits-detail-table th, .affiliate-table th {
             color: var(--text-secondary);
             font-weight: 600;
             text-transform: uppercase;
         }
-        .deposits-detail-table tbody tr:hover { background-color: #2a3038; }
-        .deposits-detail-table tbody tr:last-child td { border-bottom: none; }
-        .deposits-detail-table .status-cell { font-size: 0.75rem; }
-        .deposits-detail-table .user-link {
+        .deposits-detail-table tbody tr:hover, .affiliate-table tbody tr:hover { background-color: #2a3038; }
+        .deposits-detail-table tbody tr:last-child td, .affiliate-table tbody tr:last-child td { border-bottom: none; }
+        .deposits-detail-table .status-cell, .affiliate-table .status-cell { font-size: 0.75rem; }
+        .deposits-detail-table .user-link, .affiliate-table .user-link {
             color: var(--accent-blue);
             text-decoration: none;
             transition: color 0.2s;
         }
-        .deposits-detail-table .user-link:hover { text-decoration: underline; }
+        .deposits-detail-table .user-link:hover, .affiliate-table .user-link:hover { text-decoration: underline; }
 
         /* Paginação específica para a tabela de detalhes de depósito */
         .deposits-detail-pagination {
@@ -512,7 +545,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .no-deposits-detail-found { text-align: center; color: var(--text-secondary); padding: 20px; font-style: italic; }
 
         /* NOVO CARD: Estatísticas de Usuários */
-        .user-stats-card {
+        .user-stats-card, .affiliate-report-card { /* Adicionado affiliate-report-card aqui */
             background-color: var(--bg-light);
             padding: 1.5rem;
             border-radius: 10px;
@@ -522,7 +555,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             flex-direction: column;
             align-items: flex-start;
         }
-        .user-stats-card h3 {
+        .user-stats-card h3, .affiliate-report-card h3 { /* Adicionado affiliate-report-card h3 */
             font-size: 1.3rem;
             color: var(--text-primary);
             margin-bottom: 1.5rem;
@@ -649,12 +682,18 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             transition: background-color 0.2s;
             margin-top: 1.5rem;
             display: block; /* Ocupa toda a largura */
-            width: fit-content; /* Ajusta ao texto */
             margin-left: auto;
             margin-right: auto;
         }
         .blocked-modal-close:hover {
             background-color: #4a90e2;
+        }
+        /* Estilo para o novo card de afiliados */
+        .affiliate-report-card .user-stats-metric-item span {
+            color: var(--affiliate-orange); /* Cor para os números de afiliados */
+        }
+        .affiliate-report-card h4 {
+            color: var(--text-primary);
         }
 
     </style>
@@ -768,7 +807,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                             <thead>
                                 <tr>
                                     <th>ID</th>
-                                    <th>Usuário</th>
+                                    <th>Email do Usuário</th>
                                     <th>Valor (R$)</th>
                                     <th>Status</th>
                                     <th>Data</th>
@@ -782,7 +821,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                                     ?>
                                         <tr>
                                             <td><?= htmlspecialchars($transaction['id']) ?></td>
-                                            <td><a href="index.php?page=usuarios&id=<?= $transaction['user_id'] ?>" class="user-link"><?= htmlspecialchars($transaction['user_name']) ?></a></td>
+                                            <td><a href="index.php?page=usuarios&id=<?= $transaction['user_id'] ?>" class="user-link"><?= htmlspecialchars($transaction['user_email']) ?></a></td>
                                             <td><?= number_format($transaction['amount'], 2, ',', '.') ?></td>
                                             <td><span class="status-cell <?= $status_class ?>"><?= htmlspecialchars($transaction['status']) ?></span></td>
                                             <td><?= $transaction_date ?></td>
@@ -878,14 +917,60 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="history-section">
+                <div class="report-card affiliate-report-card">
+                    <h3>
+                        <div><i class="bi bi-share-fill"></i> Relatório de Afiliados</div>
+                    </h3>
+                    <div class="user-stats-card-metrics" style="grid-template-columns: 1fr; margin-bottom: 1rem;">
+                        <div class="user-stats-metric-item highlight">
+                            <strong>Usuários que Indicam:</strong>
+                            <span><?= number_format($users_who_referred_count, 0, ',', '.') ?></span>
+                            <span class="report-card-details">(Referenciadores Únicos)</span>
+                        </div>
+                        <div class="user-stats-metric-item green">
+                            <strong>Afiliados Ativos (Total):</strong>
+                            <span><?= number_format($total_active_affiliates_globally, 0, ',', '.') ?></span>
+                            <span class="report-card-details">(com pelo menos 1 depósito aprovado)</span>
+                        </div>
+                    </div>
+
+                    <h4 style="font-size: 1rem; color: var(--text-primary); margin-top: 1rem; margin-bottom: 1rem; border-bottom: 1px dashed var(--border-color); padding-bottom: 0.5rem; width: 100%;">Top 5 Referenciadores (por Afiliados Ativos)</h4>
+                    <div class="affiliate-table-wrapper">
+                        <table class="affiliate-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Nome</th>
+                                    <th>Email</th>
+                                    <th>Afiliados Ativos</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (!empty($top_referrers)): ?>
+                                    <?php foreach ($top_referrers as $referrer): ?>
+                                        <tr>
+                                            <td><?= htmlspecialchars($referrer['id']) ?></td>
+                                            <td><a href="index.php?page=usuarios&id=<?= $referrer['id'] ?>" class="user-link"><?= htmlspecialchars($referrer['name']) ?></a></td>
+                                            <td><?= htmlspecialchars($referrer['email']) ?></td>
+                                            <td><?= number_format($referrer['active_affiliates_count'], 0, ',', '.') ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <tr><td colspan="4" class="no-deposits-detail-found">Nenhum referenciador encontrado com afiliados ativos.</td></tr>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="history-section pending-withdrawals">
                     <h3><i class="bi bi-card-checklist"></i> Saques Pendentes (Em breve...)</h3>
                     <p class="text-secondary" style="text-align: center;">Esta seção listará as solicitações de saque pendentes para revisão.</p>
+                </div>
+
+
             </div>
-
-
         </main>
     </div>
 
