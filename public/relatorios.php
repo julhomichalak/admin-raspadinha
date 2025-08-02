@@ -10,8 +10,6 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'relatorios'; // Define a página atual para o menu de navegação lateral
 
 // --- Funções Auxiliares para Filtros de Período (Repetidas aqui ou em um helper.php) ---
-// É recomendado ter essas funções em um arquivo separado (ex: includes/helpers.php)
-// e incluí-lo em todos os lugares que você precisa para evitar duplicação.
 function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
@@ -59,7 +57,7 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
 }
 
 // --- Lógica de Carregamento de Dados para Relatórios ---
-global $pdo; // Garante que $pdo esteja acessível
+global $pdo;
 
 // Filtros para Depósitos (Faturamento)
 $deposits_revenue_filter = get_period_query_parts('deposits_revenue_period', 'today', 'created_at');
@@ -78,19 +76,18 @@ $current_period_revenue = $current_revenue_stmt->fetchColumn();
 $approved_withdrawals_filter = get_period_query_parts('approved_withdrawals_period', 'today', 'created_at');
 $approved_withdrawals_where = $approved_withdrawals_filter['condition'] ? "AND {$approved_withdrawals_filter['condition']}" : "";
 
-// Busca Saques Aprovados por Período
-// **IMPORTANTE**: Ajuste esta consulta para a sua tabela de saques.
-// Assumindo uma tabela `withdrawals` com `status = 'completed'`
-$current_approved_withdrawals_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM withdrawals WHERE status = 'completed' {$approved_withdrawals_where}");
+// *** CORREÇÃO AQUI: USANDO TABELA 'TRANSACTIONS' PARA SAQUES ***
+// Assumimos que saques são representados por 'amount < 0' na tabela 'transactions'
+// e que o status 'APPROVED' também se aplica a saques aprovados.
+// Se você tem um status específico para saques aprovados (ex: 'WITHDRAWN', 'COMPLETED_WITHDRAWAL'), use-o aqui.
+$current_approved_withdrawals_stmt = $pdo->prepare("
+    SELECT COALESCE(SUM(amount), 0)
+    FROM transactions
+    WHERE amount < 0 AND status = 'APPROVED' {$approved_withdrawals_where}
+");
 $current_approved_withdrawals_stmt->execute($approved_withdrawals_filter['params']);
-$current_period_approved_withdrawals = $current_approved_withdrawals_stmt->fetchColumn();
-
-// SE SAQUES ESTIVEREM NA TABELA `TRANSACTIONS` com `amount < 0` e um status específico:
-/*
-$current_approved_withdrawals_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE amount < 0 AND status = 'APPROVED' {$approved_withdrawals_where}");
-$current_approved_withdrawals_stmt->execute($approved_withdrawals_filter['params']);
-$current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->fetchColumn()); // Use abs() para converter para valor positivo
-*/
+// Como o amount é negativo, usamos abs() para exibir o valor positivo do saque
+$current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->fetchColumn());
 
 
 // --- Dados para Gráfico de Usuários (Mantido do código original) ---
