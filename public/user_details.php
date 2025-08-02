@@ -46,6 +46,26 @@ if (!$user) {
     exit;
 }
 
+// Busca o nome do usuário que indicou (se houver referrer_id)
+$referrer_name = 'Nenhum';
+if (!empty($user['referrer_id'])) {
+    $referrer_stmt = $pdo->prepare("SELECT name FROM users WHERE id = ?");
+    $referrer_stmt->execute([$user['referrer_id']]);
+    $fetched_referrer_name = $referrer_stmt->fetchColumn();
+    if ($fetched_referrer_name) {
+        $referrer_name = htmlspecialchars($fetched_referrer_name) . " (ID: " . htmlspecialchars($user['referrer_id']) . ")";
+    } else {
+        $referrer_name = "ID: " . htmlspecialchars($user['referrer_id']) . " (Usuário não encontrado)";
+    }
+}
+
+// Busca a contagem de afiliados diretos deste usuário
+$affiliates_count = 0;
+$affiliates_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM users WHERE referrer_id = ?");
+$affiliates_count_stmt->execute([$userId]);
+$affiliates_count = $affiliates_count_stmt->fetchColumn();
+
+
 // Busca todos os níveis de referência para o dropdown (se existir a tabela referral_levels)
 try {
     $referral_levels_stmt = $pdo->query("SELECT id, name FROM referral_levels ORDER BY id ASC");
@@ -346,6 +366,48 @@ if (isset($_GET['status'])) {
         .details-item.balance span { color: var(--accent-green); }
         .details-item.commission span { color: var(--accent-blue); }
         .details-item.total-withdrawn span { color: var(--accent-red); }
+
+        /* Novo Card de Afiliados */
+        .affiliate-card {
+            background-color: var(--bg-light);
+            padding: 1.5rem;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            margin-bottom: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+        .affiliate-card h3 {
+            color: var(--text-primary);
+            font-size: 1.3rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.8rem;
+            width: 100%;
+            justify-content: center;
+        }
+        .affiliate-card .icon-large {
+            font-size: 3rem;
+            color: var(--accent-green); /* Cor para destacar afiliados */
+            margin-bottom: 0.8rem;
+        }
+        .affiliate-card .count-number {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--accent-green);
+            margin-bottom: 0.5rem;
+        }
+        .affiliate-card .count-label {
+            color: var(--text-secondary);
+            font-size: 1rem;
+        }
+
 
         /* Formulários de Edição */
         .edit-form-grid {
@@ -714,7 +776,7 @@ if (isset($_GET['status'])) {
 
             <div class="details-card-section">
                 <h3><i class="bi bi-person-circle"></i> Informações Principais</h3>
-                <form method="POST" action="/update_user_profile.php" class="edit-form-grid">
+                <form method="POST" action="actions/update_user_profile.php" class="edit-form-grid">
                     <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['id']) ?>">
                     <input type="hidden" name="redirect_to" value="user_details.php?id=<?= htmlspecialchars($user['id']) ?>">
 
@@ -1109,7 +1171,7 @@ if (isset($_GET['status'])) {
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/manage_user.php';
+                        form.action = 'actions/manage_user.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
@@ -1149,7 +1211,7 @@ if (isset($_GET['status'])) {
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
                         form.method = 'POST';
-                        form.action = '/manage_user.php';
+                        form.action = 'actions/manage_user.php';
 
                         const actionInput = document.createElement('input');
                         actionInput.type = 'hidden';
