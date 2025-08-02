@@ -15,61 +15,68 @@ $user_id = filter_input(INPUT_POST, 'user_id', FILTER_VALIDATE_INT);
 $redirect_to = $_POST['redirect_to'] ?? '../index.php?page=usuarios';
 
 if (!$user_id) {
-    header("Location: " . $redirect_to . "&status=error&message=ID de usuário inválido.");
+    header("Location: " . $redirect_to . "&status=error&message=" . urlencode("ID de usuário inválido."));
     exit();
 }
 
 try {
     if ($action === 'delete_user') {
-        // INÍCIO DA TRANSAÇÃO: Crucial para ações de exclusão complexas
         $pdo->beginTransaction();
 
-        // 1. Opcional, mas recomendado: Excluir dependências (se não estiver configurado CASCADE DELETE no DB)
-        // Se suas chaves estrangeiras já estiverem com ON DELETE CASCADE, as linhas relacionadas
-        // em `transactions`, `historicplay`, `commission_transactions`, etc., serão excluídas automaticamente.
-        // Se não tiver CASCADE, você precisará excluir manualmente aqui:
+        // Se suas chaves estrangeiras já estiverem com ON DELETE CASCADE,
+        // as linhas relacionadas serão excluídas automaticamente.
+        // Caso contrário, descomente e adapte as linhas abaixo:
         // $pdo->prepare("DELETE FROM transactions WHERE user_id = ?")->execute([$user_id]);
         // $pdo->prepare("DELETE FROM historicplay WHERE user_id = ?")->execute([$user_id]);
         // $pdo->prepare("DELETE FROM commission_transactions WHERE user_id = ?")->execute([$user_id]);
         // ...outras tabelas relacionadas...
 
-        // 2. Excluir o usuário
         $stmt = $pdo->prepare("DELETE FROM users WHERE id = ?");
         $stmt->execute([$user_id]);
 
-        $pdo->commit(); // Confirma a transação
-        header("Location: ../index.php?page=usuarios&status=success&message=Usuário excluído com sucesso.");
+        $pdo->commit();
+        header("Location: ../index.php?page=usuarios&status=success&message=" . urlencode("Usuário excluído com sucesso."));
         exit();
 
     } elseif ($action === 'toggle_block_user') {
-        $current_blocked_status = (bool)($_POST['current_status'] ?? false); // Pega o status atual do formulário
-        $new_blocked_status = !$current_blocked_status; // Inverte o status
+        // Pega o status atual enviado pelo formulário (string 'true' ou 'false')
+        $current_status_string = $_POST['current_status'] ?? 'false';
+        // Converte para booleano: 'true' (string) vira true, 'false' (string) vira false
+        $current_blocked_status = ($current_status_string === 'true'); 
+        
+        // Inverte o status
+        $new_blocked_status = !$current_blocked_status;
 
-        $stmt = $pdo->prepare("UPDATE users SET is_blocked = ?, updated_at = NOW() WHERE id = ?");
-        $stmt->execute([$new_blocked_status, $user_id]);
+        // *** A CORREÇÃO PRINCIPAL ESTÁ AQUI: Convertendo para um tipo que o PDO/PostgreSQL entenda para BOOLEAN ***
+        // Para PostgreSQL, é comum que o PDO envie booleano como 1/0 ou t/f.
+        // De forma explícita, podemos enviar 0 ou 1:
+        $value_for_db = $new_blocked_status ? 1 : 0; // Converte true para 1, false para 0
+
+        $stmt = $pdo->prepare("UPDATE users SET is_blocked = ? WHERE id = ?");
+        $stmt->execute([$value_for_db, $user_id]); // Passando 0 ou 1
 
         $status_message = $new_blocked_status ? "bloqueado" : "desbloqueado";
-        header("Location: " . $redirect_to . "&status=success&message=Usuário " . $status_message . " com sucesso.");
+        header("Location: " . $redirect_to . "&status=success&message=" . urlencode("Usuário " . $status_message . " com sucesso."));
         exit();
 
     } else {
-        header("Location: " . $redirect_to . "&status=error&message=Ação inválida.");
+        header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Ação inválida."));
         exit();
     }
 
 } catch (PDOException $e) {
     if ($pdo->inTransaction()) {
-        $pdo->rollBack(); // Reverte a transação em caso de erro
+        $pdo->rollBack();
     }
     error_log("Erro no manage_user.php: " . $e->getMessage());
-    header("Location: " . $redirect_to . "&status=error&message=Erro no banco de dados: " . urlencode($e->getMessage()));
+    header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Erro no banco de dados: " . $e->getMessage()));
     exit();
 } catch (Exception $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
     error_log("Erro inesperado no manage_user.php: " . $e->getMessage());
-    header("Location: " . $redirect_to . "&status=error&message=Erro inesperado: " . urlencode($e->getMessage()));
+    header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Erro inesperado: " . $e->getMessage()));
     exit();
 }
 ?>
