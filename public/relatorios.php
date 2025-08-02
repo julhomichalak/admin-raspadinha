@@ -10,7 +10,9 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'relatorios'; // Define a página atual para o menu de navegação lateral
 
 // --- Funções Auxiliares para Filtros de Período ---
-function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
+// Corrigido: get_period_query_parts agora aceita um prefixo para a coluna de data,
+// para evitar ambiguidade em JOINs.
+function get_period_query_parts($param_name, $default_period = 'all_time', $date_column_full = 'created_at') { // Renomeado para $date_column_full
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
     $end_date = $_GET[$param_name . '_end'] ?? null;
@@ -21,22 +23,20 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
 
     switch ($period) {
         case 'today':
-            // Para "today", queremos desde o início do dia até o final do dia
-            $where_condition = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
+            $where_condition = "{$date_column_full} >= CURRENT_DATE AND {$date_column_full} < (CURRENT_DATE + INTERVAL '1 day')";
             $label = "Hoje";
             break;
         case 'week':
-            $where_condition = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('week', CURRENT_TIMESTAMP) + INTERVAL '1 week')";
+            $where_condition = "{$date_column_full} >= date_trunc('week', CURRENT_TIMESTAMP) AND {$date_column_full} < (date_trunc('week', CURRENT_TIMESTAMP) + INTERVAL '1 week')";
             $label = "Esta Semana";
             break;
         case 'month':
-            $where_condition = "{$date_column} >= date_trunc('month', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month')";
+            $where_condition = "{$date_column_full} >= date_trunc('month', CURRENT_TIMESTAMP) AND {$date_column_full} < (date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month')";
             $label = "Este Mês";
             break;
         case 'custom':
             if ($start_date && $end_date) {
-                // Para custom, inclui depósitos até o final do dia de $end_date
-                $where_condition = "DATE({$date_column}) BETWEEN ? AND ?";
+                $where_condition = "DATE({$date_column_full}) BETWEEN ? AND ?";
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
             } else {
@@ -45,20 +45,20 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
             }
             break;
         case 'all_time':
-            $where_condition = ""; // Sem condição para todo o período
+            $where_condition = "";
             $params = [];
             $label = "Todo o Período";
             break;
-        case 'until_today': // NOVO: Até hoje, incluindo passadas
-            $where_condition = "{$date_column} <= (CURRENT_DATE + INTERVAL '1 day' - INTERVAL '1 second')"; // Até o final de hoje
+        case 'until_today':
+            $where_condition = "{$date_column_full} <= (CURRENT_DATE + INTERVAL '1 day' - INTERVAL '1 second')";
             $label = "Até Hoje";
             break;
-        case 'all_including_future': // NOVO: Todas, incluindo futuras (se houver created_at no futuro)
-            $where_condition = ""; // Sem condição WHERE específica para a data, apenas status
+        case 'all_including_future':
+            $where_condition = "";
             $label = "Todas (Futuras incluídas)";
             break;
         default:
-            $period = 'all_time'; // Default para todo o período se inválido
+            $period = 'all_time';
             $where_condition = "";
             $label = "Todo o Período";
             break;
@@ -67,13 +67,11 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
 }
 
 // --- Paginação Helper ---
-// Mover esta função para um arquivo de helpers.php se for usada em muitos lugares.
 function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
     $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
     $total_pages = ceil($total_records / $records_per_page);
     if ($total_pages == 0) $total_pages = 1;
 
-    // Ajusta a página atual para não ser menor que 1 ou maior que o total_pages
     if ($current_page > $total_pages) $current_page = $total_pages;
     if ($current_page < 1) $current_page = 1;
 
@@ -87,6 +85,7 @@ function get_pagination_params($total_records, $records_per_page, $current_page_
 global $pdo;
 
 // Filtros para Faturamento (Depósitos Aprovados)
+// Corrigido: Passando 'created_at' sem prefixo de tabela, pois aqui é uma tabela única.
 $deposits_revenue_filter = get_period_query_parts('deposits_revenue_period', 'today', 'created_at');
 $deposits_revenue_where = $deposits_revenue_filter['condition'] ? "AND ({$deposits_revenue_filter['condition']})" : "";
 
@@ -100,6 +99,9 @@ $current_period_revenue = $current_revenue_stmt->fetchColumn();
 
 
 // Filtros para Saques Aprovados
+// Corrigido: Passando 'created_at' sem prefixo de tabela, se a query for na tabela 'transactions'
+// ou com prefixo 'w.created_at' se for na tabela 'withdrawals'.
+// Mantenho a premissa de que saques estão em 'transactions' por amount < 0.
 $approved_withdrawals_filter = get_period_query_parts('approved_withdrawals_period', 'today', 'created_at');
 $approved_withdrawals_where = $approved_withdrawals_filter['condition'] ? "AND ({$approved_withdrawals_filter['condition']})" : "";
 
@@ -114,8 +116,9 @@ $current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->f
 
 
 // NOVO: Lógica para o card de Detalhes de Depósitos (APROVADOS OU PENDENTES)
-$selected_deposit_status_detail = $_GET['deposit_detail_status_filter'] ?? 'all'; // 'approved', 'pending', 'all'
-$all_deposits_detail_filter = get_period_query_parts('all_deposits_detail_period', 'until_today', 'created_at');
+// Corrigido: Passando 't.created_at' para evitar ambiguidade, pois há JOIN com 'users'.
+$selected_deposit_status_detail = $_GET['deposit_detail_status_filter'] ?? 'all';
+$all_deposits_detail_filter = get_period_query_parts('all_deposits_detail_period', 'until_today', 't.created_at'); // <--- CORREÇÃO AQUI
 
 $deposit_detail_status_condition = "";
 $deposit_detail_status_label = "Aprovados e Pendentes";
@@ -167,7 +170,8 @@ $deposits_detail_results = $deposits_detail_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
 // --- Dados para Gráfico de Novos Usuários (Mantido do código original) ---
-$users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users");
+// Corrigido: Passando 'created_at' com prefixo 'u.created_at' para evitar ambiguidade na query original.
+$users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN u.created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN u.created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users u"); // <--- CORREÇÃO AQUI
 $stats_users = $users_stats_stmt->fetch(PDO::FETCH_ASSOC);
 $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users_today'];
 
@@ -219,9 +223,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .report-grid-area {
             display: grid;
             grid-template-areas:
-                "total_revenue  faturamento_period  saques_aprovados"
-                "detail_deposits detail_deposits     chart_users"; /* Novo layout */
-            grid-template-columns: 1fr 1fr 1fr; /* Três colunas, ajusta conforme o minmax */
+                "total_revenue      faturamento_period  saques_aprovados"
+                "detail_deposits    detail_deposits     chart_users";
+            grid-template-columns: 1fr 1fr 1fr;
             gap: 1.5rem;
             margin-bottom: 2rem;
         }
@@ -246,10 +250,10 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             .report-grid-area {
                 grid-template-areas:
                     "total_revenue       faturamento_period"
-                    "saques_aprovados    saques_aprovados"
+                    "saques_aprovados    saques_aprovados" /* Saques em linha separada */
                     "detail_deposits     detail_deposits"
-                    "chart_users         chart_users"; /* Reorganiza para telas menores */
-                grid-template-columns: 1fr 1fr; /* Duas colunas */
+                    "chart_users         chart_users";
+                grid-template-columns: 1fr 1fr;
             }
         }
         @media (max-width: 768px) {
@@ -259,7 +263,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     "faturamento_period"
                     "saques_aprovados"
                     "detail_deposits"
-                    "chart_users"; /* Uma coluna em telas muito pequenas */
+                    "chart_users";
                 grid-template-columns: 1fr;
             }
         }
@@ -305,7 +309,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             color: var(--text-secondary);
         }
 
-        /* Estilos dos filtros de período */
+        /* Estilos dos filtros de período (copiados) */
         .card-filter {
             display: flex;
             gap: 5px;
@@ -334,11 +338,11 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         /* NOVO: Estilo para o seletor de status do depósito (reutiliza .card-filter) */
         .status-select-filter {
             display: flex;
-            gap: 5px;
+            gap: 5px; /* Espaçamento entre os botões */
             background-color: var(--bg-dark);
             padding: 4px;
             border-radius: 6px;
-            margin-top: 5px; /* Pequeno espaçamento do título principal do card */
+            margin-top: 5px; /* Pequeno espaçamento da linha de título */
             width: fit-content;
         }
         .status-select-filter a {
@@ -594,7 +598,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                                class="<?= $selected_deposit_status_detail === 'all' ? 'active' : '' ?>">Todos</a>
                             <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'deposit_detail_status_filter' => 'approved', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
                                class="<?= $selected_deposit_status_detail === 'approved' ? 'active' : '' ?>">Aprovados</a>
-                            <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'deposit_status_filter' => 'pending', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'deposit_detail_status_filter' => 'pending', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
                                class="<?= $selected_deposit_status_detail === 'pending' ? 'active' : '' ?>">Pendentes</a>
                         </div>
                     </div>
@@ -605,9 +609,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                            class="<?= $all_deposits_detail_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
                         <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'all_deposits_detail_period' => 'month', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
                            class="<?= $all_deposits_detail_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'all_deposits_detail_period' => 'until_today', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_detail_page' => 1, 'all_deposits_detail_period' => 'until_today', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
                            class="<?= $all_deposits_detail_filter['period'] === 'until_today' ? 'active' : '' ?>">Até Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'all_deposits_detail_period' => 'all_time', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_detail_page' => 1, 'all_deposits_detail_period' => 'all_time', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
                            class="<?= $all_deposits_detail_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
                         <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_detail_page' => 1, 'all_deposits_detail_period' => 'all_including_future', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
                            class="<?= $all_deposits_detail_filter['period'] === 'all_including_future' ? 'active' : '' ?>">Incl. Futuras</a>
@@ -723,7 +727,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
 
             // --- LÓGICA PARA LINKS DE FILTRO (Hoje/Semana/Mês/Todo Período) ---
             // NENHUM JAVASCRIPT É NECESSÁRIO AQUI PARA REDIRECIONAR.
-            // O PHP já gera a URL completa nos 'href' dos links.
+            // O PHP já gera a URL completa nos 'href' dos links (ex: ?page=relatorios&deposits_revenue_period=today).
             // O navegador seguirá esses links diretamente e o PHP no próximo carregamento
             // definirá a classe 'active' e filtrará os dados.
 
