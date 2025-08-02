@@ -5,18 +5,14 @@ require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 
 // Definir o fuso horário para São Paulo (GMT-3)
-// É ideal que esta linha esteja em um arquivo de configuração global (ex: config/app.php)
-// que é incluído no início de todas as requisições.
 date_default_timezone_set('America/Sao_Paulo');
 
-$admin_user = $_SESSION['admin_user'] ?? 'Admin'; // Pega o nome do admin para a sidebar
+$admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'usuarios'; // Define a página atual para o menu de navegação lateral (para destacar 'Usuários')
-
 
 $userId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
 if (!$userId) {
-    // Redireciona para a página de listagem de usuários se o ID for inválido
     header("Location: index.php?page=usuarios"); 
     exit;
 }
@@ -27,10 +23,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_balance'])) {
     if ($newBalance !== false && $newBalance >= 0) {
         $updateStmt = $pdo->prepare("UPDATE users SET saldo = ?, updated_at = NOW() WHERE id = ?");
         $updateStmt->execute([$newBalance, $userId]);
-        header("Location: user_details.php?id=$userId&status=success"); // Renomeado user.php para user_details.php
+        header("Location: user_details.php?id=$userId&status=success"); 
         exit;
     } else {
-        header("Location: user_details.php?id=$userId&status=error"); // Renomeado user.php para user_details.php
+        header("Location: user_details.php?id=$userId&status=error"); 
         exit;
     }
 }
@@ -41,21 +37,92 @@ $stmt->execute([$userId]);
 $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$user) {
-    // Redireciona se o usuário não for encontrado
     header("Location: index.php?page=usuarios&error=user_not_found");
     exit;
 }
 
-// Busca históricos (ex: últimos 20)
-// Ajustado para usar a tabela 'transactions' para depósitos
-$deposits = $pdo->prepare("SELECT * FROM transactions WHERE user_id = ? AND amount > 0 AND status = 'APPROVED' ORDER BY created_at DESC LIMIT 20");
-$deposits->execute([$userId]);
+// --- Funções Auxiliares para Filtros de Período (Adaptadas do Dashboard) ---
+function get_period_query_parts($param_name, $default_period = 'all_time') {
+    $period = $_GET[$param_name] ?? $default_period;
+    $start_date = $_GET[$param_name . '_start'] ?? null;
+    $end_date = $_GET[$param_name . '_end'] ?? null;
 
-$plays = $pdo->prepare("SELECT * FROM historicplay WHERE user_id = ? ORDER BY played_at DESC LIMIT 20");
-$plays->execute([$userId]);
+    $params = [];
+    $where_clause = "";
+    $label = "Todo o Período"; // Novo default
 
-$commissions = $pdo->prepare("SELECT * FROM commission_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 20");
-$commissions->execute([$userId]);
+    switch ($period) {
+        case 'today':
+            $where_clause = "created_at >= CURRENT_DATE"; // Ou 'played_at' para jogos
+            $label = "Hoje";
+            break;
+        case 'week':
+            $where_clause = "created_at >= date_trunc('week', CURRENT_TIMESTAMP)";
+            $label = "Esta Semana";
+            break;
+        case 'month':
+            $where_clause = "created_at >= date_trunc('month', CURRENT_TIMESTAMP)";
+            $label = "Este Mês";
+            break;
+        case 'custom':
+            if ($start_date && $end_date) {
+                $where_clause = "DATE(created_at) BETWEEN ? AND ?";
+                $params = [$start_date, $end_date];
+                $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
+            } else {
+                $period = 'all_time'; // Fallback se custom não tiver datas
+                $label = "Todo o Período";
+            }
+            break;
+        case 'all_time': // Novo caso para 'Todo o Período'
+            $where_clause = ""; // Sem cláusula WHERE para este filtro
+            $params = [];
+            $label = "Todo o Período";
+            break;
+        default:
+            $period = 'all_time';
+            $where_clause = "";
+            $label = "Todo o Período";
+            break;
+    }
+    return ['where' => $where_clause, 'params' => $params, 'label' => $label, 'period' => $period];
+}
+
+// --- Aplica os filtros para cada seção ---
+$deposits_filter = get_period_query_parts('deposits_period');
+$plays_filter = get_period_query_parts('plays_period');
+$commissions_filter = get_period_query_parts('commissions_period');
+
+$limit_results = 10; // Definindo o limite de resultados por tabela
+
+
+// --- Busca Históricos de Depósitos ---
+$deposits_where = $deposits_filter['where'] ? "AND {$deposits_filter['where']}" : "";
+$deposits_query = "SELECT * FROM transactions WHERE user_id = ? AND amount > 0 AND status = 'APPROVED' {$deposits_where} ORDER BY created_at DESC LIMIT {$limit_results}";
+$deposits_stmt = $pdo->prepare($deposits_query);
+$deposits_params = array_merge([$userId], $deposits_filter['params']);
+$deposits_stmt->execute($deposits_params);
+$deposits_results = $deposits_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+
+// --- Busca Históricos de Jogadas ---
+// Adaptação: Se a coluna de data for diferente de created_at, ajuste aqui. Ex: played_at
+$plays_where = $plays_filter['where'] ? "AND REPLACE({$plays_filter['where']}, 'created_at', 'played_at')" : ""; // Substitui 'created_at' por 'played_at'
+$plays_query = "SELECT * FROM historicplay WHERE user_id = ? {$plays_where} ORDER BY played_at DESC LIMIT {$limit_results}";
+$plays_stmt = $pdo->prepare($plays_query);
+$plays_params = array_merge([$userId], $plays_filter['params']);
+$plays_stmt->execute($plays_params);
+$plays_results = $plays_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+
+// --- Busca Históricos de Comissões ---
+$commissions_where = $commissions_filter['where'] ? "AND {$commissions_filter['where']}" : "";
+$commissions_query = "SELECT * FROM commission_transactions WHERE user_id = ? {$commissions_where} ORDER BY created_at DESC LIMIT {$limit_results}";
+$commissions_stmt = $pdo->prepare($commissions_query);
+$commissions_params = array_merge([$userId], $commissions_filter['params']);
+$commissions_stmt->execute($commissions_params);
+$commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
+
 ?>
 
 <!DOCTYPE html>
@@ -67,6 +134,8 @@ $commissions->execute([$userId]);
     
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     
     <style>
         /* Variáveis CSS globais (copiadas das outras páginas) */
@@ -162,6 +231,9 @@ $commissions->execute([$userId]);
             margin-bottom: 1.5rem;
             font-size: 1.3rem;
             font-weight: 600;
+            display: flex; /* Para o ícone no título */
+            align-items: center;
+            gap: 0.5rem;
         }
         .details-grid {
             display: grid;
@@ -250,6 +322,13 @@ $commissions->execute([$userId]);
             margin-bottom: 1.5rem;
             font-size: 1.3rem;
             font-weight: 600;
+            display: flex; /* Para o ícone no título */
+            align-items: center;
+            gap: 0.5rem;
+            justify-content: space-between; /* Para alinhar filtro à direita */
+        }
+        .history-section h3 .title-icon {
+            font-size: 1.5rem;
         }
         .history-section table {
             width: 100%;
@@ -298,6 +377,41 @@ $commissions->execute([$userId]);
             font-style: italic;
             padding: 20px;
         }
+
+        /* Estilos para os filtros de período */
+        .card-filter { /* Reutiliza estilo do dashboard */
+            display: flex;
+            gap: 5px;
+            background-color: var(--bg-dark);
+            padding: 4px;
+            border-radius: 6px;
+        }
+        .card-filter a { /* Reutiliza estilo do dashboard */
+            text-decoration: none;
+            color: var(--text-secondary);
+            font-size: 0.75rem;
+            padding: 4px 8px;
+            border-radius: 4px;
+            transition: all 0.2s;
+        }
+        .card-filter a:hover {
+            background-color: #30363d;
+            color: var(--text-primary);
+        }
+        .card-filter a.active { /* Reutiliza estilo do dashboard */
+            background-color: var(--accent-blue);
+            color: #fff;
+            font-weight: 600;
+        }
+        .flatpickr-calendar { background: #161B22; border-color: var(--border-color); border-radius: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); color: var(--text-primary); }
+        .flatpickr-months .flatpickr-month, .flatpickr-current-month { color: inherit; fill: var(--text-primary); }
+        .flatpickr-weekday { color: var(--accent-blue); }
+        .flatpickr-day { color: var(--text-primary); }
+        .flatpickr-day:hover { background: #30363D; }
+        .flatpickr-day.today { border-color: var(--accent-blue); }
+        .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
+        .flatpickr-day.inRange { background: rgba(88, 166, 255, 0.2); border-color: transparent; box-shadow: -5px 0 0 rgba(88, 166, 255, 0.2), 5px 0 0 rgba(88, 166, 255, 0.2); }
+
     </style>
 </head>
 <body>
@@ -371,14 +485,27 @@ $commissions->execute([$userId]);
             </div>
 
             <div class="history-section">
-                <h3><i class="bi bi-cash-stack"></i> Últimos Depósitos</h3>
+                <h3>
+                    <div><i class="bi bi-cash-stack title-icon"></i> Últimos Depósitos</div>
+                    <div class="card-filter">
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_period' => 'today', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                           class="<?= $deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_period' => 'week', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                           class="<?= $deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_period' => 'month', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                           class="<?= $deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_period' => 'all_time', 'deposits_period_start' => null, 'deposits_period_end' => null])) ?>" 
+                           class="<?= $deposits_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
+                        <a href="#" class="date-picker-trigger" data-param-prefix="deposits_period">Data</a>
+                    </div>
+                </h3>
                 <table>
                     <thead>
                         <tr><th>ID Transação</th><th>Valor (R$)</th><th>Provedor</th><th>Status</th><th>Data</th></tr>
                     </thead>
                     <tbody>
-                        <?php if ($deposits->rowCount() > 0): ?>
-                            <?php while($row = $deposits->fetch(PDO::FETCH_ASSOC)): 
+                        <?php if (!empty($deposits_results)): ?>
+                            <?php foreach ($deposits_results as $row): 
                                 $transaction_date = date('d/m/Y H:i', strtotime($row['created_at']));
                                 $status_class = 'status-' . strtolower(str_replace(' ', '-', $row['status']));
                             ?>
@@ -389,46 +516,72 @@ $commissions->execute([$userId]);
                                     <td><span class="status-cell <?= $status_class ?>"><?= htmlspecialchars($row['status']) ?></span></td>
                                     <td><?= $transaction_date ?></td>
                                 </tr>
-                            <?php endwhile; ?>
+                            <?php endforeach; ?>
                         <?php else: ?>
-                            <tr class="no-data-row"><td colspan="5">Nenhum depósito encontrado.</td></tr>
+                            <tr class="no-data-row"><td colspan="5">Nenhum depósito encontrado para o período selecionado.</td></tr>
                         <?php endif; ?>
                     </tbody>
                 </table>
             </div>
 
             <div class="history-section">
-                <h3><i class="bi bi-controller"></i> Últimas Jogadas</h3>
+                <h3>
+                    <div><i class="bi bi-controller title-icon"></i> Últimas Jogadas</div>
+                    <div class="card-filter">
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_period' => 'today', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                           class="<?= $plays_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_period' => 'week', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                           class="<?= $plays_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_period' => 'month', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                           class="<?= $plays_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['plays_period' => 'all_time', 'plays_period_start' => null, 'plays_period_end' => null])) ?>" 
+                           class="<?= $plays_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
+                        <a href="#" class="date-picker-trigger" data-param-prefix="plays_period">Data</a>
+                    </div>
+                </h3>
                 <table>
                     <thead>
                         <tr><th>Jogo</th><th>Aposta (R$)</th><th>Prêmio (R$)</th><th>Data</th></tr>
                     </thead>
                     <tbody>
-                        <?php if ($plays->rowCount() > 0): ?>
-                            <?php while($row = $plays->fetch(PDO::FETCH_ASSOC)): ?>
+                        <?php if (!empty($plays_results)): ?>
+                            <?php foreach ($plays_results as $row): ?>
                                 <tr>
                                     <td><?= htmlspecialchars($row['game_name'] ?? 'N/A') ?></td>
                                     <td>R$ <?= number_format($row['bet_amount'], 2, ',', '.') ?></td>
                                     <td>R$ <?= number_format($row['prize_amount'], 2, ',', '.') ?></td>
                                     <td><?= date('d/m/Y H:i', strtotime($row['played_at'])) ?></td>
                                 </tr>
-                            <?php endwhile; ?>
+                            <?php endforeach; ?>
                         <?php else: ?>
-                            <tr class="no-data-row"><td colspan="4">Nenhuma jogada encontrada.</td></tr>
+                            <tr class="no-data-row"><td colspan="4">Nenhuma jogada encontrada para o período selecionado.</td></tr>
                         <?php endif; ?>
                     </tbody>
                 </table>
             </div>
             
             <div class="history-section">
-                <h3><i class="bi bi-piggy-bank"></i> Últimas Transações de Comissão</h3>
+                <h3>
+                    <div><i class="bi bi-piggy-bank title-icon"></i> Últimas Transações de Comissão</div>
+                    <div class="card-filter">
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_period' => 'today', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                           class="<?= $commissions_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_period' => 'week', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                           class="<?= $commissions_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_period' => 'month', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                           class="<?= $commissions_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['commissions_period' => 'all_time', 'commissions_period_start' => null, 'commissions_period_end' => null])) ?>" 
+                           class="<?= $commissions_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
+                        <a href="#" class="date-picker-trigger" data-param-prefix="commissions_period">Data</a>
+                    </div>
+                </h3>
                 <table>
                     <thead>
                         <tr><th>ID</th><th>Tipo</th><th>Valor (R$)</th><th>Descrição</th><th>Data</th></tr>
                     </thead>
                     <tbody>
-                        <?php if ($commissions->rowCount() > 0): ?>
-                            <?php while($row = $commissions->fetch(PDO::FETCH_ASSOC)): ?>
+                        <?php if (!empty($commissions_results)): ?>
+                            <?php foreach ($commissions_results as $row): ?>
                                 <tr>
                                     <td><?= htmlspecialchars($row['id']) ?></td>
                                     <td><?= htmlspecialchars($row['type'] ?? 'N/A') ?></td>
@@ -436,9 +589,9 @@ $commissions->execute([$userId]);
                                     <td><?= htmlspecialchars($row['description'] ?? 'N/A') ?></td>
                                     <td><?= date('d/m/Y H:i', strtotime($row['created_at'])) ?></td>
                                 </tr>
-                            <?php endwhile; ?>
+                            <?php endforeach; ?>
                         <?php else: ?>
-                            <tr class="no-data-row"><td colspan="5">Nenhuma transação de comissão encontrada.</td></tr>
+                            <tr class="no-data-row"><td colspan="5">Nenhuma transação de comissão encontrada para o período selecionado.</td></tr>
                         <?php endif; ?>
                     </tbody>
                 </table>
@@ -447,5 +600,69 @@ $commissions->execute([$userId]);
         </main>
     </div>
 
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // --- LÓGICA DO CALENDÁRIO (Flatpickr) ---
+            flatpickr(".date-picker-trigger", {
+                mode: 'range', 
+                dateFormat: 'Y-m-d', 
+                disableMobile: true,
+                onClose: function(selectedDates, dateStr, instance) {
+                    if (selectedDates.length === 2) {
+                        const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
+                        const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
+                        const paramPrefix = instance.element.dataset.paramPrefix;
+                        
+                        // Obtenha os parâmetros da URL atual
+                        const url = new URL(window.location.href);
+                        
+                        // Atualize os parâmetros de período e data personalizada
+                        url.searchParams.set(paramPrefix, 'custom');
+                        url.searchParams.set(paramPrefix + '_start', startDate);
+                        url.searchParams.set(paramPrefix + '_end', endDate);
+                        
+                        // Certifique-se de que o user_id seja mantido
+                        if (!url.searchParams.has('id')) {
+                            url.searchParams.set('id', <?= json_encode($userId) ?>); // Adiciona o ID do usuário se não estiver presente
+                        }
+
+                        window.location.href = url.toString();
+                    }
+                }
+            });
+
+            // --- LÓGICA PARA FILTROS HOJE/SEMANA/MÊS/TODO PERÍODO ---
+            document.querySelectorAll('.card-filter a').forEach(link => {
+                // Ignora os links de data, pois o Flatpickr já cuida deles
+                if (link.classList.contains('date-picker-trigger')) return;
+
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    
+                    const currentUrl = new URL(window.location.href);
+                    const linkParams = new URLSearchParams(link.search); // Pega os parâmetros do link clicado
+
+                    // Identifica qual é o prefixo de parâmetro (ex: 'deposits_period')
+                    const newParamKey = [...linkParams.keys()][0];
+                    const newParamValue = linkParams.get(newParamKey);
+                    const paramPrefix = newParamKey.replace('_period', ''); // ex: 'deposits'
+
+                    // Remove os parâmetros de data personalizada para ESTE filtro específico
+                    currentUrl.searchParams.delete(paramPrefix + '_period_start');
+                    currentUrl.searchParams.delete(paramPrefix + '_period_end');
+                    
+                    // Adiciona/atualiza o parâmetro principal do filtro
+                    currentUrl.searchParams.set(newParamKey, newParamValue);
+
+                    // Garante que o user_id seja mantido
+                    if (!currentUrl.searchParams.has('id')) {
+                        currentUrl.searchParams.set('id', <?= json_encode($userId) ?>);
+                    }
+                    
+                    window.location.href = currentUrl.toString();
+                });
+            });
+        });
+    </script>
 </body>
 </html>
