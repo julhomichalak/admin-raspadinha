@@ -21,19 +21,21 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
 
     switch ($period) {
         case 'today':
-            $where_condition = "{$date_column} >= CURRENT_DATE";
+            // Para "today", queremos desde o início do dia até o final do dia
+            $where_condition = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
             $label = "Hoje";
             break;
         case 'week':
-            $where_condition = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP)";
+            $where_condition = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('week', CURRENT_TIMESTAMP) + INTERVAL '1 week')";
             $label = "Esta Semana";
             break;
         case 'month':
-            $where_condition = "{$date_column} >= date_trunc('month', CURRENT_TIMESTAMP)";
+            $where_condition = "{$date_column} >= date_trunc('month', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month')";
             $label = "Este Mês";
             break;
         case 'custom':
             if ($start_date && $end_date) {
+                // Para custom, inclui depósitos até o final do dia de $end_date
                 $where_condition = "DATE({$date_column}) BETWEEN ? AND ?";
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
@@ -43,12 +45,21 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
             }
             break;
         case 'all_time':
-            $where_condition = "";
+            $where_condition = ""; // Sem condição para todo o período
             $params = [];
             $label = "Todo o Período";
             break;
+        case 'until_today': // NOVO: Até hoje, incluindo passadas
+            $where_condition = "{$date_column} <= (CURRENT_DATE + INTERVAL '1 day' - INTERVAL '1 second')"; // Até o final de hoje
+            $label = "Até Hoje";
+            break;
+        case 'all_including_future': // NOVO: Todas, incluindo futuras
+            // Nenhuma condição WHERE específica para a data, apenas status
+            $where_condition = "";
+            $label = "Todas (Futuras incluídas)";
+            break;
         default:
-            $period = 'all_time';
+            $period = 'all_time'; // Default para todo o período se inválido
             $where_condition = "";
             $label = "Todo o Período";
             break;
@@ -57,11 +68,11 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
 }
 
 // --- Lógica de Carregamento de Dados para Relatórios ---
-global $pdo;
+global $pdo; // Garante que $pdo esteja acessível
 
-// Filtros para Depósitos (Faturamento)
+// Filtros para Faturamento (Depósitos Aprovados)
 $deposits_revenue_filter = get_period_query_parts('deposits_revenue_period', 'today', 'created_at');
-$deposits_revenue_where = $deposits_revenue_filter['condition'] ? "AND {$deposits_revenue_filter['condition']}" : "";
+$deposits_revenue_where = $deposits_revenue_filter['condition'] ? "AND ({$deposits_revenue_filter['condition']})" : ""; // Adiciona parênteses
 
 // Busca Faturamento Total (todos os tempos)
 $total_revenue = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE amount > 0 AND status = 'APPROVED'")->fetchColumn();
@@ -74,23 +85,32 @@ $current_period_revenue = $current_revenue_stmt->fetchColumn();
 
 // Filtros para Saques Aprovados
 $approved_withdrawals_filter = get_period_query_parts('approved_withdrawals_period', 'today', 'created_at');
-$approved_withdrawals_where = $approved_withdrawals_filter['condition'] ? "AND {$approved_withdrawals_filter['condition']}" : "";
+$approved_withdrawals_where = $approved_withdrawals_filter['condition'] ? "AND ({$approved_withdrawals_filter['condition']})" : "";
 
-// *** CORREÇÃO AQUI: USANDO TABELA 'TRANSACTIONS' PARA SAQUES ***
-// Assumimos que saques são representados por 'amount < 0' na tabela 'transactions'
-// e que o status 'APPROVED' também se aplica a saques aprovados.
-// Se você tem um status específico para saques aprovados (ex: 'WITHDRAWN', 'COMPLETED_WITHDRAWAL'), use-o aqui.
+// Busca Saques Aprovados por Período (usando tabela 'transactions' com amount < 0)
 $current_approved_withdrawals_stmt = $pdo->prepare("
     SELECT COALESCE(SUM(amount), 0)
     FROM transactions
     WHERE amount < 0 AND status = 'APPROVED' {$approved_withdrawals_where}
 ");
 $current_approved_withdrawals_stmt->execute($approved_withdrawals_filter['params']);
-// Como o amount é negativo, usamos abs() para exibir o valor positivo do saque
 $current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->fetchColumn());
 
 
-// --- Dados para Gráfico de Usuários (Mantido do código original) ---
+// NOVO: Filtros para Total de Depósitos (APROVADOS OU PENDENTES)
+$all_deposits_filter = get_period_query_parts('all_deposits_period', 'until_today', 'created_at'); // Default para 'até hoje'
+$all_deposits_where = $all_deposits_filter['condition'] ? "AND ({$all_deposits_filter['condition']})" : "";
+
+$all_deposits_total_stmt = $pdo->prepare("
+    SELECT COALESCE(SUM(amount), 0)
+    FROM transactions
+    WHERE amount > 0 AND (status = 'APPROVED' OR status = 'PENDING') {$all_deposits_where}
+");
+$all_deposits_total_stmt->execute($all_deposits_filter['params']);
+$all_deposits_current_period = $all_deposits_total_stmt->fetchColumn();
+
+
+// --- Dados para Gráfico de Novos Usuários (Mantido) ---
 $users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users");
 $stats_users = $users_stats_stmt->fetch(PDO::FETCH_ASSOC);
 $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users_today'];
@@ -305,6 +325,29 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     </div>
                     <span class="report-card-value red">R$ <?= number_format($current_period_approved_withdrawals, 2, ',', '.') ?></span>
                     <span class="report-card-details">Saques aprovados: <strong><?= $approved_withdrawals_filter['label'] ?></strong></span>
+                </div>
+
+                <div class="report-card">
+                    <div class="report-card-title">
+                        <span><i class="bi bi-cash-stack"></i> Total Depósitos (Aprov./Pend.)</span>
+                        <div class="card-filter">
+                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'today', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $all_deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'week', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $all_deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'month', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $all_deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'until_today', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $all_deposits_filter['period'] === 'until_today' ? 'active' : '' ?>">Até Hoje</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'all_time', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $all_deposits_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'all_including_future', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $all_deposits_filter['period'] === 'all_including_future' ? 'active' : '' ?>">Incl. Futuras</a>
+                            <a href="#" class="date-picker-trigger" data-param-prefix="all_deposits_period">Data</a>
+                        </div>
+                    </div>
+                    <span class="report-card-value">R$ <?= number_format($all_deposits_current_period, 2, ',', '.') ?></span>
+                    <span class="report-card-details">Depósitos aprovados e pendentes: <strong><?= $all_deposits_filter['label'] ?></strong></span>
                 </div>
             </div>
 
