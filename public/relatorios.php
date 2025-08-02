@@ -64,6 +64,21 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
     return ['condition' => $where_condition, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
+// --- Paginação Helper ---
+function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
+    $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
+    $total_pages = ceil($total_records / $records_per_page);
+    if ($total_pages == 0) $total_pages = 1;
+
+    if ($current_page > $total_pages) $current_page = $total_pages;
+    if ($current_page < 1) $current_page = 1;
+
+    $offset = ($current_page - 1) * $records_per_page;
+
+    return ['current_page' => $current_page, 'total_pages' => $total_pages, 'offset' => $offset];
+}
+
+
 // --- Lógica de Carregamento de Dados para Relatórios ---
 global $pdo;
 
@@ -161,19 +176,19 @@ $new_users_in_period = $new_users_count_stmt->fetchColumn();
 // Total de Usuários Cadastrados (geral)
 $total_registered_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 
-// CORREÇÃO AQUI: "Com Depósito (Aprov.)" - Contar transações aprovadas
-$users_with_approved_deposits_count = $pdo->query("SELECT COUNT(id) FROM transactions WHERE amount > 0 AND status = 'APPROVED'")->fetchColumn();
+// Usuários com Depósitos Pagos/Aprovados (ajustado para 'APPROVED')
+$users_with_approved_deposits_count = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE status = 'APPROVED'")->fetchColumn();
 
-// CORREÇÃO AQUI: "Depósitos Pendentes" - Contar transações pendentes
-$users_with_pending_deposits_count = $pdo->query("SELECT COUNT(id) FROM transactions WHERE amount > 0 AND status = 'PENDING'")->fetchColumn();
+// Usuários com Depósitos Pendentes (apenas usuários distintos com status 'PENDING' em algum momento)
+$users_with_pending_deposits_count = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE status = 'PENDING'")->fetchColumn();
 
-// Usuários que se cadastraram mas não depositaram (usuários sem nenhuma transação > 0)
+// Usuários que se cadastraram mas não depositaram (usuários sem NENHUM depósito, de qualquer status ou tipo)
+// A query mais robusta para isso é encontrar usuários cujos IDs NÃO EXISTAM na tabela de transações
 $users_no_deposits_count = $pdo->query("
     SELECT COUNT(u.id)
     FROM users u
-    LEFT JOIN (SELECT DISTINCT user_id FROM transactions WHERE amount > 0 AND (status = 'APPROVED' OR status = 'PENDING')) AS deposited_users
-    ON u.id = deposited_users.user_id
-    WHERE deposited_users.user_id IS NULL
+    LEFT JOIN transactions t ON u.id = t.user_id
+    WHERE t.id IS NULL
 ")->fetchColumn();
 
 // Usuários Bloqueados (Pegar detalhes para o modal)
@@ -184,13 +199,11 @@ $blocked_users_count = count($blocked_users_list);
 
 // Usuários Administradores (ASSUMIDAS COMO DADOS FIXOS OU COLUNA 'is_admin' FALSE)
 // Se você tem uma coluna 'is_admin' ou 'role', use-a aqui.
-// Para evitar o erro "column 'is_admin' does not exist", se não tiver essa coluna ou for diferente:
-// DEFINA A QUERY CORRETA PARA IDENTIFICAR ADMINS. Ex:
+$admin_users_count = 0; // Por padrão, se não tiver 'is_admin' ou 'role' para identificar.
+// Exemplo se tiver 'is_admin' como BOOLEAN:
+// $admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE is_admin = TRUE")->fetchColumn();
+// Exemplo se tiver 'role' como 'admin':
 // $admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE role = 'admin'")->fetchColumn();
-// Se você não tem uma coluna 'is_admin' mas tem um admin fixo no banco de dados como o ID 1:
-$admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE id = 1 AND email = 'admin@admin.com'")->fetchColumn(); // Exemplo mais seguro, ajuste email se necessário
-// Se não tiver nenhum admin identificável por query, ou remova esta linha ou:
-// $admin_users_count = 0;
 
 
 // --- Dados para Gráfico de Novos Usuários no Mês (Original) ---
@@ -247,23 +260,34 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         /* Estilos de Cards para Relatórios */
         .report-grid-area {
             display: grid;
-            /* Reorganizando as áreas para o novo layout */
+            /* Definindo a grid para 3 colunas e alocando as áreas dos cards */
             grid-template-areas:
                 "total_revenue       faturamento_period  saques_aprovados"
-                "deposits_details    users_stats         users_chart"; /* 3 colunas, deposits_details ocupa 1/3, users_stats 1/3, users_chart 1/3 */
-            grid-template-columns: 1fr 1fr 1fr; /* Três colunas de tamanhos iguais */
+                "deposits_details    users_stats         users_stats" /* Ajustado: users_stats ocupa 2 colunas */
+                "deposits_details    users_chart         users_chart"; /* Ajustado: users_chart ocupa 2 colunas */
+            grid-template-columns: 1fr 1fr 1fr; /* Coluna da esquerda (deposits_details) normal (1 parte) */
             gap: 1.5rem;
             margin-bottom: 2rem;
         }
-        /* Ajuste de layout específico para telas médias e pequenas */
-        @media (min-width: 769px) and (max-width: 1200px) {
+
+        /* Define as áreas dos cards na grade */
+        .report-card.total-revenue { grid-area: total_revenue; }
+        .report-card.faturamento-period { grid-area: faturamento_period; }
+        .report-card.saques-aprovados { grid-area: saques_aprovados; }
+        .report-card.deposits-details { grid-area: deposits_details; }
+        .report-card.users-stats { grid-area: users_stats; }
+        .chart-container.users-chart { grid-area: users_chart; }
+
+        /* Responsividade para a grid de relatórios */
+        @media (max-width: 1200px) {
             .report-grid-area {
-                 grid-template-areas:
-                    "total_revenue       faturamento_period"
-                    "saques_aprovados    saques_aprovados" /* Saques ainda em linha separada para manter espaçamento */
-                    "deposits_details    users_stats"
-                    "users_chart         users_chart"; /* Gráfico em nova linha */
-                grid-template-columns: 1fr 1fr; /* Duas colunas */
+                grid-template-areas:
+                    "total_revenue      faturamento_period"
+                    "saques_aprovados   saques_aprovados"
+                    "deposits_details   deposits_details"
+                    "users_stats        users_stats"
+                    "users_chart        users_chart";
+                grid-template-columns: 1fr 1fr;
             }
         }
         @media (max-width: 768px) {
@@ -275,33 +299,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     "deposits_details"
                     "users_stats"
                     "users_chart";
-                grid-template-columns: 1fr; /* Uma coluna */
+                grid-template-columns: 1fr;
             }
         }
-
-
-        /* Define as áreas dos cards na grade */
-        .report-card.total-revenue { grid-area: total_revenue; }
-        .report-card.faturamento-period { grid-area: faturamento_period; }
-        .report-card.saques-aprovados { grid-area: saques_aprovados; }
-        .report-card.deposits-details { grid-area: deposits_details; }
-        .report-card.users-stats { grid-area: users_stats; }
-        .chart-container.users-chart { grid-area: users_chart; }
-
-        /* Torna o card de detalhes de depósito mais compacto */
-        .report-card.deposits-details {
-            display: flex;
-            flex-direction: column;
-            /* removi o width: 100% para que ele se ajuste automaticamente à coluna de 1fr */
-            /* min-height: 400px; /* Reduzindo ou removendo o min-height, dependendo do conteúdo real */
-            overflow: hidden; /* Garante que o conteúdo dentro do card não vaze */
-        }
-        /* Torna o card de estatísticas de usuário mais compacto */
-        .report-card.users-stats {
-            min-height: auto; /* Deixa a altura se ajustar ao conteúdo */
-        }
-        /* A altura do gráfico também será ajustada no HTML/JS */
-
 
         .report-card {
             background-color: var(--bg-light);
@@ -417,10 +417,10 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             border: 1px solid var(--border-color);
             margin-bottom: 2rem;
             text-align: center;
-            /* Removido max-width para que se ajuste à área de grid */
-            width: 100%; /* Ocupa a largura total da área designada */
-            margin-left: auto; /* Centraliza */
-            margin-right: auto; /* Centraliza */
+            max-width: 400px;
+            width: 100%;
+            margin-left: auto;
+            margin-right: auto;
         }
         .chart-container.users-chart h2 {
             font-size: 1.3rem;
@@ -432,7 +432,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .chart-canvas-wrapper {
             width: 100%;
             height: 0;
-            padding-bottom: 100%; /* Para gráficos em pizza, mantém a proporção 1:1 */
+            padding-bottom: 100%;
             position: relative;
         }
         .chart-canvas-wrapper canvas {
@@ -446,7 +446,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             margin-top: 1rem;
             flex-grow: 1;
             overflow-y: auto;
-            max-height: 250px; /* Mantém a altura máxima para rolagem interna */
+            max-height: 250px;
             padding-right: 5px;
         }
         .deposits-detail-table-wrapper::-webkit-scrollbar { width: 8px; }
@@ -531,7 +531,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         }
         .user-stats-card-metrics {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); /* 2 colunas em telas pequenas */
+            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
             gap: 0.8rem;
             width: 100%;
             margin-bottom: 1rem;
@@ -541,7 +541,6 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             padding: 0.8rem 1rem;
             border-radius: 6px;
             border: 1px solid var(--border-color);
-            min-width: 130px; /* Garante que não fique muito pequeno */
         }
         .user-stats-metric-item strong {
             display: block;
@@ -584,7 +583,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             display: flex;
             justify-content: center;
             align-items: center;
-            z-index: 1001;
+            z-index: 1001; /* Acima do modal de confirmação */
             visibility: hidden;
             opacity: 0;
             transition: visibility 0s, opacity 0.3s ease-in-out;
@@ -599,7 +598,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             border-radius: 10px;
             padding: 2rem;
             width: 90%;
-            max-width: 500px;
+            max-width: 500px; /* Um pouco maior para a lista de usuários */
             box-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
             text-align: left;
             position: relative;
@@ -614,7 +613,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             gap: 0.75rem;
         }
         .blocked-modal-list {
-            max-height: 300px;
+            max-height: 300px; /* Limita a altura para scroll */
             overflow-y: auto;
             border: 1px solid var(--border-color);
             border-radius: 6px;
@@ -644,8 +643,8 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             font-weight: 600;
             transition: background-color 0.2s;
             margin-top: 1.5rem;
-            display: block;
-            width: fit-content;
+            display: block; /* Ocupa toda a largura */
+            width: fit-content; /* Ajusta ao texto */
             margin-left: auto;
             margin-right: auto;
         }
@@ -855,7 +854,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                         </div>
                         <div class="user-stats-metric-item">
                             <strong>Sem Depósito (Ativos):</strong>
-                            <span><?= number_format($users_no_deposits_count, 0, ',', '.') ?></span>
+                            <span><?= number_format($users_no_deposits_stmt, 0, ',', '.') ?></span>
                         </div>
                         <div class="user-stats-metric-item red clickable-blocked-users" data-users='<?= json_encode($blocked_users_list) ?>'>
                             <strong>Bloqueados:</strong>
@@ -974,11 +973,11 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             const blockedModalCloseBtn = document.querySelector('.blocked-modal-close');
 
             if (blockedUsersMetricItem) {
-                blockedUsersMetricItem.style.cursor = 'pointer';
+                blockedUsersMetricItem.style.cursor = 'pointer'; // Indica que é clicável
                 blockedUsersMetricItem.addEventListener('click', function() {
-                    const usersData = JSON.parse(this.dataset.users);
+                    const usersData = JSON.parse(this.dataset.users); // Pega os dados dos usuários bloqueados
 
-                    blockedUsersList.innerHTML = '';
+                    blockedUsersList.innerHTML = ''; // Limpa a lista anterior
                     if (usersData.length > 0) {
                         usersData.forEach(user => {
                             const p = document.createElement('p');
