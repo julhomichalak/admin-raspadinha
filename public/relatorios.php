@@ -66,6 +66,23 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
     return ['condition' => $where_condition, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
+// --- Paginação Helper ---
+// Mover esta função para um arquivo de helpers.php se for usada em muitos lugares.
+function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
+    $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
+    $total_pages = ceil($total_records / $records_per_page);
+    if ($total_pages == 0) $total_pages = 1;
+
+    // Ajusta a página atual para não ser menor que 1 ou maior que o total_pages
+    if ($current_page > $total_pages) $current_page = $total_pages;
+    if ($current_page < 1) $current_page = 1;
+
+    $offset = ($current_page - 1) * $records_per_page;
+
+    return ['current_page' => $current_page, 'total_pages' => $total_pages, 'offset' => $offset];
+}
+
+
 // --- Lógica de Carregamento de Dados para Relatórios ---
 global $pdo;
 
@@ -96,38 +113,57 @@ $current_approved_withdrawals_stmt->execute($approved_withdrawals_filter['params
 $current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->fetchColumn());
 
 
-// NOVO: Lógica para Total de Depósitos (APROVADOS OU PENDENTES) com filtro de status
-$selected_deposit_status = $_GET['deposit_status_filter'] ?? 'all'; // 'approved', 'pending', 'all' (default)
+// NOVO: Lógica para o card de Detalhes de Depósitos (APROVADOS OU PENDENTES)
+$selected_deposit_status_detail = $_GET['deposit_detail_status_filter'] ?? 'all'; // 'approved', 'pending', 'all'
+$all_deposits_detail_filter = get_period_query_parts('all_deposits_detail_period', 'until_today', 'created_at');
 
-$all_deposits_filter = get_period_query_parts('all_deposits_period', 'until_today', 'created_at');
-$all_deposits_where = $all_deposits_filter['condition'] ? "AND ({$all_deposits_filter['condition']})" : "";
+$deposit_detail_status_condition = "";
+$deposit_detail_status_label = "Aprovados e Pendentes";
 
-$deposit_status_condition = "";
-$deposit_status_label = "Aprovados e Pendentes";
-
-switch ($selected_deposit_status) {
+switch ($selected_deposit_status_detail) {
     case 'approved':
-        $deposit_status_condition = "AND status = 'APPROVED'";
-        $deposit_status_label = "Aprovados";
+        $deposit_detail_status_condition = "AND t.status = 'APPROVED'";
+        $deposit_detail_status_label = "Aprovados";
         break;
     case 'pending':
-        $deposit_status_condition = "AND status = 'PENDING'";
-        $deposit_status_label = "Pendentes";
+        $deposit_detail_status_condition = "AND t.status = 'PENDING'";
+        $deposit_detail_status_label = "Pendentes";
         break;
-    case 'all': // 'all' covers both, so no extra status condition needed as base query handles it
+    case 'all':
     default:
-        $deposit_status_condition = "AND (status = 'APPROVED' OR status = 'PENDING')";
-        $deposit_status_label = "Aprovados e Pendentes";
+        $deposit_detail_status_condition = "AND (t.status = 'APPROVED' OR t.status = 'PENDING')";
+        $deposit_detail_status_label = "Aprovados e Pendentes";
         break;
 }
 
-$all_deposits_total_stmt = $pdo->prepare("
-    SELECT COALESCE(SUM(amount), 0)
-    FROM transactions
-    WHERE amount > 0 {$deposit_status_condition} {$all_deposits_where}
+$all_deposits_detail_where = $all_deposits_detail_filter['condition'] ? "AND ({$all_deposits_detail_filter['condition']})" : "";
+
+// Contagem total para paginação do card de detalhes de depósitos
+$total_deposits_detail_count_stmt = $pdo->prepare("
+    SELECT COUNT(t.id)
+    FROM transactions t
+    JOIN users u ON t.user_id = u.id
+    WHERE t.amount > 0 {$deposit_detail_status_condition} {$all_deposits_detail_where}
 ");
-$all_deposits_total_stmt->execute($all_deposits_filter['params']);
-$all_deposits_current_period = $all_deposits_total_stmt->fetchColumn();
+$total_deposits_detail_count_stmt->execute($all_deposits_detail_filter['params']);
+$total_deposits_detail = $total_deposits_detail_count_stmt->fetchColumn();
+
+// Paginação para o card de detalhes de depósitos
+$limit_deposits_detail_results = 5; // Limite menor para a lista no card
+$deposits_detail_pagination = get_pagination_params($total_deposits_detail, $limit_deposits_detail_results, 'deposits_detail_page');
+
+// Busca as transações para o card de detalhes de depósitos
+$deposits_detail_stmt = $pdo->prepare("
+    SELECT
+        t.id, t.amount, t.status, t.created_at, u.name as user_name, u.id as user_id
+    FROM transactions t
+    JOIN users u ON t.user_id = u.id
+    WHERE t.amount > 0 {$deposit_detail_status_condition} {$all_deposits_detail_where}
+    ORDER BY t.created_at DESC
+    LIMIT {$limit_deposits_detail_results} OFFSET {$deposits_detail_pagination['offset']}
+");
+$deposits_detail_stmt->execute($all_deposits_detail_filter['params']);
+$deposits_detail_results = $deposits_detail_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
 // --- Dados para Gráfico de Novos Usuários (Mantido do código original) ---
@@ -180,12 +216,52 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
 
         /* Estilos de Card genéricos para relatórios */
-        .report-card-grid {
+        .report-grid-area {
             display: grid;
-            /* Reorganizado para 3 colunas, com a última podendo ser diferente se houver cards menores */
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            grid-template-areas:
+                "total_revenue  faturamento_period  saques_aprovados"
+                "detail_deposits detail_deposits     chart_users"; /* Novo layout */
+            grid-template-columns: 1fr 1fr 1fr; /* Três colunas, ajusta conforme o minmax */
             gap: 1.5rem;
             margin-bottom: 2rem;
+        }
+
+        /* Define as áreas dos cards na grade */
+        .report-card.total-revenue { grid-area: total_revenue; }
+        .report-card.faturamento-period { grid-area: faturamento_period; }
+        .report-card.saques-aprovados { grid-area: saques_aprovados; }
+        .report-card.deposits-details { grid-area: detail_deposits; } /* Novo card de detalhes */
+        .chart-container.users-chart { grid-area: chart_users; }
+
+        /* Torna o card de detalhes de depósito maior */
+        .report-card.deposits-details {
+            display: flex;
+            flex-direction: column;
+            width: 100%; /* Ocupa a largura total da área designada */
+            min-height: 400px; /* Altura mínima para conter a tabela */
+            overflow: hidden; /* Garante que o conteúdo dentro do card não vaze */
+        }
+        /* Responsividade para a grid de relatórios */
+        @media (max-width: 1200px) {
+            .report-grid-area {
+                grid-template-areas:
+                    "total_revenue       faturamento_period"
+                    "saques_aprovados    saques_aprovados"
+                    "detail_deposits     detail_deposits"
+                    "chart_users         chart_users"; /* Reorganiza para telas menores */
+                grid-template-columns: 1fr 1fr; /* Duas colunas */
+            }
+        }
+        @media (max-width: 768px) {
+            .report-grid-area {
+                grid-template-areas:
+                    "total_revenue"
+                    "faturamento_period"
+                    "saques_aprovados"
+                    "detail_deposits"
+                    "chart_users"; /* Uma coluna em telas muito pequenas */
+                grid-template-columns: 1fr;
+            }
         }
 
         .report-card {
@@ -210,6 +286,11 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             width: 100%;
             justify-content: space-between; /* Para o filtro */
         }
+        .report-card-title.with-subfilter { /* Para títulos com filtros extras */
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 5px; /* Reduz gap para subfiltro */
+        }
         .report-card-value {
             font-size: 2.5rem;
             font-weight: 700;
@@ -224,7 +305,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             color: var(--text-secondary);
         }
 
-        /* Estilos dos filtros de período (copiados) */
+        /* Estilos dos filtros de período */
         .card-filter {
             display: flex;
             gap: 5px;
@@ -250,15 +331,15 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             color: #fff;
             font-weight: 600;
         }
-        /* NOVO: Estilo para o seletor de status do depósito */
+        /* NOVO: Estilo para o seletor de status do depósito (reutiliza .card-filter) */
         .status-select-filter {
             display: flex;
-            gap: 5px; /* Espaçamento entre os botões */
+            gap: 5px;
             background-color: var(--bg-dark);
             padding: 4px;
             border-radius: 6px;
-            margin-top: 10px; /* Espaçamento da linha de título */
-            width: fit-content; /* Ajusta a largura ao conteúdo */
+            margin-top: 5px; /* Pequeno espaçamento do título principal do card */
+            width: fit-content;
         }
         .status-select-filter a {
             text-decoration: none;
@@ -298,19 +379,138 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             border: 1px solid var(--border-color);
             margin-bottom: 2rem;
             text-align: center;
-            /* Define o tamanho máximo para que não cresça demais */
-            max-width: 500px; /* Ajuste este valor conforme necessário */
-            width: 100%; /* Garante responsividade dentro do max-width */
-            margin-left: auto; /* Centraliza ou realoca */
-            margin-right: auto; /* Centraliza ou realoca */
+            /* Controla o tamanho do gráfico, mantendo-o responsivo */
+            max-width: 400px; /* Reduzindo o max-width */
+            width: 100%;
+            margin-left: auto; /* Centraliza */
+            margin-right: auto; /* Centraliza */
         }
-        .chart-container h2 {
+        .chart-container.users-chart h2 { /* Título do gráfico */
             font-size: 1.3rem;
             color: var(--text-primary);
             margin-bottom: 1.5rem;
             border-bottom: 1px dashed var(--border-color);
             padding-bottom: 0.8rem;
         }
+        /* Contêiner do Canvas dentro do card para controlar o tamanho */
+        .chart-canvas-wrapper {
+            width: 100%;
+            height: 0; /* truque para proporção */
+            padding-bottom: 100%; /* Mantém a proporção 1:1 */
+            position: relative;
+        }
+        .chart-canvas-wrapper canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Estilos para Tabela de Transações no Card de Detalhes de Depósitos */
+        .deposits-detail-table-wrapper {
+            margin-top: 1rem;
+            flex-grow: 1; /* Permite que a tabela ocupe o espaço restante no card */
+            overflow-y: auto; /* Adiciona scroll se a tabela for muito longa */
+            max-height: 250px; /* Limita a altura para o scroll */
+            padding-right: 5px; /* Espaço para a barra de scroll */
+        }
+        .deposits-detail-table-wrapper::-webkit-scrollbar {
+            width: 8px;
+        }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-track {
+            background: var(--bg-dark);
+            border-radius: 10px;
+        }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 10px;
+        }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb:hover {
+            background: var(--text-secondary);
+        }
+
+        .deposits-detail-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            text-align: left;
+        }
+        .deposits-detail-table th, .deposits-detail-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border-color);
+            white-space: nowrap; /* Evita quebra de linha em colunas pequenas */
+        }
+        .deposits-detail-table thead tr {
+            background-color: var(--bg-dark);
+        }
+        .deposits-detail-table th {
+            color: var(--text-secondary);
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        .deposits-detail-table tbody tr:hover {
+            background-color: #2a3038;
+        }
+        .deposits-detail-table tbody tr:last-child td {
+            border-bottom: none;
+        }
+        .deposits-detail-table .status-cell { /* Reutiliza estilo de status */
+            font-size: 0.75rem;
+        }
+        .deposits-detail-table .user-link {
+            color: var(--accent-blue);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+        .deposits-detail-table .user-link:hover {
+            text-decoration: underline;
+        }
+
+        /* Paginação específica para a tabela de detalhes de depósito */
+        .deposits-detail-pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            margin-top: 15px;
+            padding-top: 10px;
+            border-top: 1px dashed var(--border-color);
+        }
+        .deposits-detail-pagination a, .deposits-detail-pagination span {
+            background-color: var(--bg-dark);
+            color: var(--text-secondary);
+            padding: 6px 10px;
+            border-radius: 4px;
+            text-decoration: none;
+            font-size: 0.8rem;
+            font-weight: 500;
+            border: 1px solid var(--border-color);
+        }
+        .deposits-detail-pagination a:hover {
+            background-color: #2a3038;
+            color: var(--text-primary);
+        }
+        .deposits-detail-pagination span.current-page {
+            background-color: var(--accent-blue);
+            color: #fff;
+            border-color: var(--accent-blue);
+            font-weight: 600;
+        }
+        .deposits-detail-pagination span.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        /* Para o caso de "nenhum depósito encontrado" */
+        .no-deposits-detail-found {
+            text-align: center;
+            color: var(--text-secondary);
+            padding: 20px;
+            font-style: italic;
+        }
+
+
+        /* Futuro: Tabela de Saques Pendentes / Detalhes de Transações */
+        .history-section { /* Reutiliza estilo existente */ }
+
     </style>
 </head>
 <body>
@@ -337,8 +537,8 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                 <h1>Relatórios Financeiros e de Usuários</h1>
             </div>
 
-            <div class="report-card-grid">
-                <div class="report-card">
+            <div class="report-grid-area">
+                <div class="report-card total-revenue">
                     <div class="report-card-title">
                         <span><i class="bi bi-coin"></i> Faturamento Total</span>
                     </div>
@@ -346,7 +546,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     <span class="report-card-details">Total arrecadado em depósitos aprovados (todos os tempos).</span>
                 </div>
 
-                <div class="report-card">
+                <div class="report-card faturamento-period">
                     <div class="report-card-title">
                         <span><i class="bi bi-currency-dollar"></i> Faturamento no Período</span>
                         <div class="card-filter">
@@ -365,7 +565,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     <span class="report-card-details">Faturamento de depósitos aprovados: <strong><?= $deposits_revenue_filter['label'] ?></strong></span>
                 </div>
 
-                <div class="report-card">
+                <div class="report-card saques-aprovados">
                     <div class="report-card-title">
                         <span><i class="bi bi-cash-coin"></i> Saques Aprovados</span>
                         <div class="card-filter">
@@ -384,41 +584,106 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     <span class="report-card-details">Saques aprovados: <strong><?= $approved_withdrawals_filter['label'] ?></strong></span>
                 </div>
 
-                <div class="report-card">
-                    <div class="report-card-title" style="flex-direction: column; align-items: flex-start; gap: 5px;">
-                        <span><i class="bi bi-receipt-cutoff"></i> Total Depósitos (Por Status)</span>
+                <div class="report-card deposits-details">
+                    <div class="report-card-title with-subfilter">
+                        <div>
+                            <span><i class="bi bi-receipt-cutoff"></i> Detalhes de Depósitos</span>
+                        </div>
                         <div class="status-select-filter">
-                            <a href="?<?= http_build_query(array_merge($_GET, ['deposit_status_filter' => 'all', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $selected_deposit_status === 'all' ? 'active' : '' ?>">Todos</a>
-                            <a href="?<?= http_build_query(array_merge($_GET, ['deposit_status_filter' => 'approved', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $selected_deposit_status === 'approved' ? 'active' : '' ?>">Aprovados</a>
-                            <a href="?<?= http_build_query(array_merge($_GET, ['deposit_status_filter' => 'pending', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $selected_deposit_status === 'pending' ? 'active' : '' ?>">Pendentes</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'deposit_detail_status_filter' => 'all', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                               class="<?= $selected_deposit_status_detail === 'all' ? 'active' : '' ?>">Todos</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'deposit_detail_status_filter' => 'approved', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                               class="<?= $selected_deposit_status_detail === 'approved' ? 'active' : '' ?>">Aprovados</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'deposit_status_filter' => 'pending', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                               class="<?= $selected_deposit_status_detail === 'pending' ? 'active' : '' ?>">Pendentes</a>
                         </div>
                     </div>
-                    <span class="report-card-value">R$ <?= number_format($all_deposits_current_period, 2, ',', '.') ?></span>
-                    <span class="report-card-details">Depósitos <strong style="color: <?= $selected_deposit_status === 'approved' ? 'var(--accent-green)' : ($selected_deposit_status === 'pending' ? 'var(--accent-yellow)' : 'var(--text-primary)') ?>;"><?= $deposit_status_label ?></strong> (período: <strong><?= $all_deposits_filter['label'] ?></strong>)</span>
-                    <div class="card-filter" style="margin-top: 15px;">
-                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'today', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                           class="<?= $all_deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'week', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                           class="<?= $all_deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'month', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                           class="<?= $all_deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'until_today', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                           class="<?= $all_deposits_filter['period'] === 'until_today' ? 'active' : '' ?>">Até Hoje</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'all_time', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                           class="<?= $all_deposits_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
-                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'all_including_future', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                           class="<?= $all_deposits_filter['period'] === 'all_including_future' ? 'active' : '' ?>">Incl. Futuras</a>
-                        <a href="#" class="date-picker-trigger" data-param-prefix="all_deposits_period">Data</a>
+                    <div class="card-filter" style="margin-bottom: 1rem; width: 100%;">
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'all_deposits_detail_period' => 'today', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                           class="<?= $all_deposits_detail_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'all_deposits_detail_period' => 'week', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                           class="<?= $all_deposits_detail_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'all_deposits_detail_period' => 'month', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                           class="<?= $all_deposits_detail_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'all_deposits_detail_period' => 'until_today', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                           class="<?= $all_deposits_detail_filter['period'] === 'until_today' ? 'active' : '' ?>">Até Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => 1, 'all_deposits_detail_period' => 'all_time', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                           class="<?= $all_deposits_detail_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_detail_page' => 1, 'all_deposits_detail_period' => 'all_including_future', 'all_deposits_detail_period_start' => null, 'all_deposits_detail_period_end' => null])) ?>"
+                           class="<?= $all_deposits_detail_filter['period'] === 'all_including_future' ? 'active' : '' ?>">Incl. Futuras</a>
+                        <a href="#" class="date-picker-trigger" data-param-prefix="all_deposits_detail_period">Data</a>
+                    </div>
+                    <span class="report-card-details" style="margin-bottom: 1rem;">
+                        Exibindo Depósitos <strong style="color: <?= $selected_deposit_status_detail === 'approved' ? 'var(--accent-green)' : ($selected_deposit_status_detail === 'pending' ? 'var(--accent-yellow)' : 'var(--text-primary)') ?>;"><?= $deposit_detail_status_label ?></strong> (período: <strong><?= $all_deposits_detail_filter['label'] ?></strong>)
+                    </span>
+
+                    <div class="deposits-detail-table-wrapper">
+                        <table class="deposits-detail-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Usuário</th>
+                                    <th>Valor (R$)</th>
+                                    <th>Status</th>
+                                    <th>Data</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (!empty($deposits_detail_results)): ?>
+                                    <?php foreach ($deposits_detail_results as $transaction):
+                                        $transaction_date = date('d/m/Y H:i', strtotime($transaction['created_at']));
+                                        $status_class = 'status-' . strtolower(str_replace(' ', '-', $transaction['status']));
+                                    ?>
+                                        <tr>
+                                            <td><?= htmlspecialchars($transaction['id']) ?></td>
+                                            <td><a href="index.php?page=usuarios&id=<?= $transaction['user_id'] ?>" class="user-link"><?= htmlspecialchars($transaction['user_name']) ?></a></td>
+                                            <td><?= number_format($transaction['amount'], 2, ',', '.') ?></td>
+                                            <td><span class="status-cell <?= $status_class ?>"><?= htmlspecialchars($transaction['status']) ?></span></td>
+                                            <td><?= $transaction_date ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <tr><td colspan="5" class="no-deposits-detail-found">Nenhum depósito encontrado para os filtros selecionados.</td></tr>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="deposits-detail-pagination">
+                        <?php if ($deposits_detail_pagination['current_page'] > 1): ?>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => $deposits_detail_pagination['current_page'] - 1])) ?>">Anterior</a>
+                        <?php else: ?>
+                            <span class="disabled">Anterior</span>
+                        <?php endif; ?>
+
+                        <?php
+                        $start_page = max(1, $deposits_detail_pagination['current_page'] - 2);
+                        $end_page = min($deposits_detail_pagination['total_pages'], $deposits_detail_pagination['current_page'] + 2);
+
+                        if ($start_page > 1) { echo '<span>...</span>'; }
+
+                        for ($i = $start_page; $i <= $end_page; $i++): ?>
+                            <?php if ($i == $deposits_detail_pagination['current_page']): ?>
+                                <span class="current-page"><?= $i ?></span>
+                            <?php else: ?>
+                                <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => $i])) ?>"><?= $i ?></a>
+                            <?php endif; ?>
+                        <?php endfor; ?>
+
+                        <?php if ($end_page < $deposits_detail_pagination['total_pages']): echo '<span>...</span>'; endif; ?>
+
+                        <?php if ($deposits_detail_pagination['current_page'] < $deposits_detail_pagination['total_pages']): ?>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposits_detail_page' => $deposits_detail_pagination['current_page'] + 1])) ?>">Próximo</a>
+                        <?php else: ?>
+                            <span class="disabled">Próximo</span>
+                        <?php endif; ?>
                     </div>
                 </div>
-            </div>
 
-            <div class="chart-container">
-                <h2><i class="bi bi-person-plus-fill"></i> Novos Usuários no Mês</h2>
-                <div style="width: 100%; max-width: 350px; margin: auto;"> <canvas id="usersPieChart"></canvas>
+                <div class="chart-container users-chart">
+                    <h2><i class="bi bi-person-plus-fill"></i> Novos Usuários no Mês</h2>
+                    <div class="chart-canvas-wrapper">
+                        <canvas id="usersPieChart"></canvas>
+                    </div>
                 </div>
             </div>
 
@@ -458,7 +723,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
 
             // --- LÓGICA PARA LINKS DE FILTRO (Hoje/Semana/Mês/Todo Período) ---
             // NENHUM JAVASCRIPT É NECESSÁRIO AQUI PARA REDIRECIONAR.
-            // O PHP já gera a URL completa nos 'href' dos links (ex: ?page=relatorios&deposits_revenue_period=today).
+            // O PHP já gera a URL completa nos 'href' dos links.
             // O navegador seguirá esses links diretamente e o PHP no próximo carregamento
             // definirá a classe 'active' e filtrará os dados.
 
