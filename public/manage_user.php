@@ -21,39 +21,47 @@ if (!$user_id) {
 
 try {
     if ($action === 'delete_user') {
+        // INÍCIO DA TRANSAÇÃO: Crucial para garantir que todas as exclusões aconteçam ou nenhuma aconteça.
         $pdo->beginTransaction();
 
-        // Se suas chaves estrangeiras já estiverem com ON DELETE CASCADE,
-        // as linhas relacionadas serão excluídas automaticamente.
-        // Caso contrário, descomente e adapte as linhas abaixo:
-        // $pdo->prepare("DELETE FROM transactions WHERE user_id = ?")->execute([$user_id]);
-        // $pdo->prepare("DELETE FROM historicplay WHERE user_id = ?")->execute([$user_id]);
-        // $pdo->prepare("DELETE FROM commission_transactions WHERE user_id = ?")->execute([$user_id]);
-        // ...outras tabelas relacionadas...
+        // EXCLUIR PRIMEIRO OS DADOS RELACIONADOS NAS TABELAS FILHAS
+        // Ordem importa: Exclua de tabelas que referenciam 'users' antes de excluir de 'users'.
+        // Usei os nomes de tabelas que vi nos seus esquemas: transactions, historicplay, commission_transactions.
+        // Se você tiver outras tabelas que referenciam 'users.id', adicione-as aqui.
 
-        $stmt = $pdo->prepare("DELETE FROM users WHERE id = ?");
-        $stmt->execute([$user_id]);
+        // Excluir registros da tabela 'transactions' relacionados a este usuário
+        $stmt_transactions = $pdo->prepare("DELETE FROM transactions WHERE user_id = ?");
+        $stmt_transactions->execute([$user_id]);
 
-        $pdo->commit();
+        // Excluir registros da tabela 'historicplay' relacionados a este usuário
+        $stmt_historicplay = $pdo->prepare("DELETE FROM historicplay WHERE user_id = ?");
+        $stmt_historicplay->execute([$user_id]);
+
+        // Excluir registros da tabela 'commission_transactions' relacionados a este usuário
+        $stmt_commissions = $pdo->prepare("DELETE FROM commission_transactions WHERE user_id = ?");
+        $stmt_commissions->execute([$user_id]);
+
+        // Se você tiver uma tabela 'withdrawals', também precisaria excluir dela:
+        // $stmt_withdrawals = $pdo->prepare("DELETE FROM withdrawals WHERE user_id = ?");
+        // $stmt_withdrawals->execute([$user_id]);
+
+        // Agora que todos os registros dependentes foram excluídos, pode excluir o usuário.
+        $stmt_user = $pdo->prepare("DELETE FROM users WHERE id = ?");
+        $stmt_user->execute([$user_id]);
+
+        $pdo->commit(); // Confirma todas as exclusões
         header("Location: ../index.php?page=usuarios&status=success&message=" . urlencode("Usuário excluído com sucesso."));
         exit();
 
     } elseif ($action === 'toggle_block_user') {
-        // Pega o status atual enviado pelo formulário (string 'true' ou 'false')
         $current_status_string = $_POST['current_status'] ?? 'false';
-        // Converte para booleano: 'true' (string) vira true, 'false' (string) vira false
-        $current_blocked_status = ($current_status_string === 'true'); 
-        
-        // Inverte o status
+        $current_blocked_status = ($current_status_string === 'true');
         $new_blocked_status = !$current_blocked_status;
 
-        // *** A CORREÇÃO PRINCIPAL ESTÁ AQUI: Convertendo para um tipo que o PDO/PostgreSQL entenda para BOOLEAN ***
-        // Para PostgreSQL, é comum que o PDO envie booleano como 1/0 ou t/f.
-        // De forma explícita, podemos enviar 0 ou 1:
         $value_for_db = $new_blocked_status ? 1 : 0; // Converte true para 1, false para 0
 
         $stmt = $pdo->prepare("UPDATE users SET is_blocked = ? WHERE id = ?");
-        $stmt->execute([$value_for_db, $user_id]); // Passando 0 ou 1
+        $stmt->execute([$value_for_db, $user_id]);
 
         $status_message = $new_blocked_status ? "bloqueado" : "desbloqueado";
         header("Location: " . $redirect_to . "&status=success&message=" . urlencode("Usuário " . $status_message . " com sucesso."));
@@ -66,7 +74,7 @@ try {
 
 } catch (PDOException $e) {
     if ($pdo->inTransaction()) {
-        $pdo->rollBack();
+        $pdo->rollBack(); // Reverte a transação em caso de erro
     }
     error_log("Erro no manage_user.php: " . $e->getMessage());
     header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Erro no banco de dados: " . $e->getMessage()));
@@ -79,4 +87,3 @@ try {
     header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Erro inesperado: " . $e->getMessage()));
     exit();
 }
-?>
