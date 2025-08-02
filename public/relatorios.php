@@ -58,6 +58,7 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
         default:
             $period = 'all_time';
             $where_condition = "";
+            $params = [];
             $label = "Todo o Período";
             break;
     }
@@ -95,18 +96,18 @@ $current_revenue_stmt->execute($deposits_revenue_filter['params']);
 $current_period_revenue = $current_revenue_stmt->fetchColumn();
 
 
-// Filtros para Saques Aprovados
+// Filtros para Saques Aprovados (Usando a tabela withdrawals)
 $approved_withdrawals_filter = get_period_query_parts('approved_withdrawals_period', 'today', 'created_at');
 $approved_withdrawals_where = $approved_withdrawals_filter['condition'] ? "AND ({$approved_withdrawals_filter['condition']})" : "";
 
-// Busca Saques Aprovados por Período (usando tabela 'transactions' com amount < 0)
+// Busca Saques Aprovados por Período (usando tabela 'withdrawals')
 $current_approved_withdrawals_stmt = $pdo->prepare("
     SELECT COALESCE(SUM(amount), 0)
-    FROM transactions
-    WHERE amount < 0 AND status = 'APPROVED' {$approved_withdrawals_where}
+    FROM withdrawals
+    WHERE status = 'APPROVED' {$approved_withdrawals_where}
 ");
 $current_approved_withdrawals_stmt->execute($approved_withdrawals_filter['params']);
-$current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->fetchColumn());
+$current_period_approved_withdrawals = $current_approved_withdrawals_stmt->fetchColumn();
 
 
 // Lógica para o card de Detalhes de Depósitos (APROVADOS OU PENDENTES)
@@ -139,7 +140,7 @@ $total_deposits_detail_count_stmt = $pdo->prepare("
     SELECT COUNT(t.id)
     FROM transactions t
     JOIN users u ON t.user_id = u.id
-    WHERE t.amount > 0 {$deposit_detail_status_condition} {$all_deposits_detail_where}
+    WHERE t.amount > 0 AND t.withdrawal_id IS NULL {$deposit_detail_status_condition} {$all_deposits_detail_where}
 ");
 $total_deposits_detail_count_stmt->execute($all_deposits_detail_filter['params']);
 $total_deposits_detail = $total_deposits_detail_count_stmt->fetchColumn();
@@ -149,17 +150,75 @@ $limit_deposits_detail_results = 5;
 $deposits_detail_pagination = get_pagination_params($total_deposits_detail, $limit_deposits_detail_results, 'deposits_detail_page');
 
 // BUSCA AS TRANSAÇÕES PARA O CARD DE DETALHES DE DEPÓSITOS (AGORA COM EMAIL)
+// Adicionada condição 't.withdrawal_id IS NULL' para garantir que sejam APENAS depósitos e não transações de saque.
 $deposits_detail_stmt = $pdo->prepare("
     SELECT
-        t.id, t.amount, t.status, t.created_at, u.email as user_email, u.id as user_id
+        t.id, t.amount, t.status, t.created_at, u.email as user_email, u.id as user_id, u.name as user_name
     FROM transactions t
     JOIN users u ON t.user_id = u.id
-    WHERE t.amount > 0 {$deposit_detail_status_condition} {$all_deposits_detail_where}
+    WHERE t.amount > 0 AND t.withdrawal_id IS NULL {$deposit_detail_status_condition} {$all_deposits_detail_where}
     ORDER BY t.created_at DESC
     LIMIT {$limit_deposits_detail_results} OFFSET {$deposits_detail_pagination['offset']}
 ");
 $deposits_detail_stmt->execute($all_deposits_detail_filter['params']);
 $deposits_detail_results = $deposits_detail_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+
+// --- NOVO CÓDIGO: Lógica para o Card de Relatórios de Saques ---
+$selected_withdrawal_status_detail = $_GET['withdrawal_detail_status_filter'] ?? 'all';
+$withdrawals_detail_filter = get_period_query_parts('withdrawals_detail_period', 'until_today', 'w.created_at');
+
+$withdrawal_detail_status_condition = "";
+$withdrawal_detail_status_label = "Todos os Saques";
+
+switch ($selected_withdrawal_status_detail) {
+    case 'approved':
+        $withdrawal_detail_status_condition = "AND w.status = 'APPROVED'";
+        $withdrawal_detail_status_label = "Aprovados";
+        break;
+    case 'pending':
+        $withdrawal_detail_status_condition = "AND w.status = 'PENDING'";
+        $withdrawal_detail_status_label = "Pendentes";
+        break;
+    case 'rejected':
+        $withdrawal_detail_status_condition = "AND w.status = 'REJECTED'";
+        $withdrawal_detail_status_label = "Negados";
+        break;
+    case 'all':
+    default:
+        $withdrawal_detail_status_condition = ""; // Sem condição específica para status
+        $withdrawal_detail_status_label = "Todos";
+        break;
+}
+
+$withdrawals_detail_where = $withdrawals_detail_filter['condition'] ? "AND ({$withdrawals_detail_filter['condition']})" : "";
+
+// Contagem total para paginação do card de detalhes de saques
+$total_withdrawals_detail_count_stmt = $pdo->prepare("
+    SELECT COUNT(w.id)
+    FROM withdrawals w
+    JOIN users u ON w.user_id = u.id
+    WHERE 1=1 {$withdrawal_detail_status_condition} {$withdrawals_detail_where}
+");
+$total_withdrawals_detail_count_stmt->execute($withdrawals_detail_filter['params']);
+$total_withdrawals_detail = $total_withdrawals_detail_count_stmt->fetchColumn();
+
+// Paginação para o card de detalhes de saques
+$limit_withdrawals_detail_results = 5;
+$withdrawals_detail_pagination = get_pagination_params($total_withdrawals_detail, $limit_withdrawals_detail_results, 'withdrawals_detail_page');
+
+// BUSCA AS TRANSAÇÕES DE SAQUE PARA O NOVO CARD
+$withdrawals_detail_stmt = $pdo->prepare("
+    SELECT
+        w.id, w.amount, w.status, w.created_at, u.email as user_email, u.name as user_name, u.id as user_id
+    FROM withdrawals w
+    JOIN users u ON w.user_id = u.id
+    WHERE 1=1 {$withdrawal_detail_status_condition} {$withdrawals_detail_where}
+    ORDER BY w.created_at DESC
+    LIMIT {$limit_withdrawals_detail_results} OFFSET {$withdrawals_detail_pagination['offset']}
+");
+$withdrawals_detail_stmt->execute($withdrawals_detail_filter['params']);
+$withdrawals_detail_results = $withdrawals_detail_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
 // --- Dados para o Card de Estatísticas de Usuários ---
@@ -178,12 +237,12 @@ $new_users_in_period = $new_users_count_stmt->fetchColumn();
 $total_registered_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 
 // Total de Depósitos Aprovados (contagem de transações para o período selecionado)
-$approved_deposits_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE status = 'APPROVED' {$new_users_where}");
+$approved_deposits_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE status = 'APPROVED' AND amount > 0 AND withdrawal_id IS NULL {$new_users_where}");
 $approved_deposits_count_stmt->execute($new_users_params);
 $users_with_approved_deposits_count = $approved_deposits_count_stmt->fetchColumn();
 
 // Total de Depósitos Pendentes (contagem de transações para o período selecionado)
-$pending_deposits_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE status = 'PENDING' {$new_users_where}");
+$pending_deposits_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE status = 'PENDING' AND amount > 0 AND withdrawal_id IS NULL {$new_users_where}");
 $pending_deposits_count_stmt->execute($new_users_params);
 $users_with_pending_deposits_count = $pending_deposits_count_stmt->fetchColumn();
 
@@ -192,7 +251,7 @@ $users_with_pending_deposits_count = $pending_deposits_count_stmt->fetchColumn()
 $users_no_deposits_count = $pdo->query("
     SELECT COUNT(u.id)
     FROM users u
-    LEFT JOIN transactions t ON u.id = t.user_id
+    LEFT JOIN transactions t ON u.id = t.user_id AND t.amount > 0 AND t.withdrawal_id IS NULL
     WHERE t.id IS NULL
 ")->fetchColumn();
 
@@ -217,7 +276,7 @@ $admin_users_count = 0; // Por padrão, se não tiver 'is_admin' ou 'role' para 
 $users_who_referred_count = $pdo->query("SELECT COUNT(DISTINCT referrer_id) FROM users WHERE referrer_id IS NOT NULL")->fetchColumn();
 
 // Total de afiliados "ativos" globalmente (com pelo menos 1 depósito aprovado e que são referenciados)
-$total_active_affiliates_globally = $pdo->query("SELECT COUNT(DISTINCT a.id) FROM users a JOIN transactions t ON a.id = t.user_id WHERE t.status = 'APPROVED' AND a.referrer_id IS NOT NULL")->fetchColumn();
+$total_active_affiliates_globally = $pdo->query("SELECT COUNT(DISTINCT a.id) FROM users a JOIN transactions t ON a.id = t.user_id WHERE t.status = 'APPROVED' AND t.amount > 0 AND t.withdrawal_id IS NULL AND a.referrer_id IS NOT NULL")->fetchColumn();
 
 // Top 5 usuários com mais afiliados ATIVOS (com pelo menos 1 depósito aprovado)
 // Nota: a.id é o id do afiliado, u.id é o id do referenciador
@@ -226,7 +285,7 @@ $top_referrers_stmt = $pdo->query("
     FROM users u
     JOIN users a ON u.id = a.referrer_id
     JOIN transactions t ON a.id = t.user_id
-    WHERE t.status = 'APPROVED'
+    WHERE t.status = 'APPROVED' AND t.amount > 0 AND t.withdrawal_id IS NULL
     GROUP BY u.id, u.name, u.email
     ORDER BY active_affiliates_count DESC
     LIMIT 5
@@ -291,10 +350,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             display: grid;
             /* Definindo a grid e alocando as áreas dos cards */
             grid-template-areas:
-                "total_revenue       faturamento_period  saques_aprovados"
-                "deposits_details    users_stats         users_stats"
-                "affiliate_report    users_chart         users_chart" /* Nova área de afiliados */
-                "pending_withdrawals pending_withdrawals pending_withdrawals"; /* Nova área de saques pendentes */
+                "total_revenue          faturamento_period  saques_aprovados"
+                "deposits_details       users_stats         users_stats"
+                "affiliate_report       withdrawals_details withdrawals_details"; /* Alterado: agora withdrawals_details ocupa 2 colunas */
             grid-template-columns: 1fr 1fr 1fr; /* 3 colunas */
             gap: 1.5rem;
             margin-bottom: 2rem;
@@ -306,22 +364,21 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .report-card.saques-aprovados { grid-area: saques_aprovados; }
         .report-card.deposits-details { grid-area: deposits_details; }
         .report-card.users-stats { grid-area: users_stats; }
-        .chart-container.users-chart { grid-area: users_chart; }
-        .report-card.affiliate-report { grid-area: affiliate_report; } /* Nova área */
-        .report-card.pending-withdrawals { grid-area: pending_withdrawals; } /* Nova área */
+        .chart-container.users-chart { grid-area: users_chart; } /* Esta área não está mais na grid principal, será dentro do users_stats */
+        .report-card.affiliate-report { grid-area: affiliate_report; }
+        .report-card.withdrawals-details { grid-area: withdrawals_details; } /* Nova área */
 
 
         /* Responsividade para a grid de relatórios */
         @media (max-width: 1200px) {
             .report-grid-area {
                 grid-template-areas:
-                    "total_revenue      faturamento_period"
-                    "saques_aprovados   saques_aprovados"
-                    "deposits_details   deposits_details"
-                    "users_stats        users_stats"
-                    "affiliate_report   affiliate_report" /* Em telas menores, ocupa a largura total */
-                    "users_chart        users_chart"
-                    "pending_withdrawals pending_withdrawals";
+                    "total_revenue          faturamento_period"
+                    "saques_aprovados       saques_aprovados"
+                    "deposits_details       deposits_details"
+                    "users_stats            users_stats"
+                    "affiliate_report       affiliate_report"
+                    "withdrawals_details    withdrawals_details"; /* Em telas menores, ocupa a largura total */
                 grid-template-columns: 1fr 1fr;
             }
         }
@@ -334,8 +391,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     "deposits_details"
                     "users_stats"
                     "affiliate_report"
-                    "users_chart"
-                    "pending_withdrawals";
+                    "withdrawals_details"; /* Em telas menores, ocupa a largura total */
                 grid-template-columns: 1fr;
             }
         }
@@ -407,7 +463,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             color: #fff;
             font-weight: 600;
         }
-        /* Estilo para o seletor de status do depósito (reutiliza .card-filter) */
+        /* Estilo para o seletor de status (reutiliza .card-filter) */
         .status-select-filter {
             display: flex;
             gap: 5px;
@@ -479,48 +535,57 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         }
 
         /* Estilos para Tabela de Transações no Card de Detalhes de Depósitos */
-        .deposits-detail-table-wrapper, .affiliate-table-wrapper {
+        .deposits-detail-table-wrapper, .affiliate-table-wrapper, .withdrawals-detail-table-wrapper { /* Adicionado .withdrawals-detail-table-wrapper */
             margin-top: 1rem;
             flex-grow: 1;
             overflow-y: auto;
             max-height: 250px;
             padding-right: 5px;
         }
-        .deposits-detail-table-wrapper::-webkit-scrollbar, .affiliate-table-wrapper::-webkit-scrollbar { width: 8px; }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-track, .affiliate-table-wrapper::-webkit-scrollbar-track { background: var(--bg-dark); border-radius: 10px; }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb, .affiliate-table-wrapper::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 10px; }
-        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb:hover, .affiliate-table-wrapper::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
+        .deposits-detail-table-wrapper::-webkit-scrollbar, .affiliate-table-wrapper::-webkit-scrollbar, .withdrawals-detail-table-wrapper::-webkit-scrollbar { width: 8px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-track, .affiliate-table-wrapper::-webkit-scrollbar-track, .withdrawals-detail-table-wrapper::-webkit-scrollbar-track { background: var(--bg-dark); border-radius: 10px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb, .affiliate-table-wrapper::-webkit-scrollbar-thumb, .withdrawals-detail-table-wrapper::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 10px; }
+        .deposits-detail-table-wrapper::-webkit-scrollbar-thumb:hover, .affiliate-table-wrapper::-webkit-scrollbar-thumb:hover, .withdrawals-detail-table-wrapper::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
 
-        .deposits-detail-table, .affiliate-table {
+        .deposits-detail-table, .affiliate-table, .withdrawals-detail-table { /* Adicionado .withdrawals-detail-table */
             width: 100%;
             border-collapse: collapse;
             font-size: 0.85rem;
             text-align: left;
         }
         .deposits-detail-table th, .deposits-detail-table td,
-        .affiliate-table th, .affiliate-table td {
+        .affiliate-table th, .affiliate-table td,
+        .withdrawals-detail-table th, .withdrawals-detail-table td { /* Adicionado .withdrawals-detail-table th/td */
             padding: 8px 10px;
             border-bottom: 1px solid var(--border-color);
             white-space: nowrap;
         }
-        .deposits-detail-table thead tr, .affiliate-table thead tr { background-color: var(--bg-dark); }
-        .deposits-detail-table th, .affiliate-table th {
+        .deposits-detail-table thead tr, .affiliate-table thead tr, .withdrawals-detail-table thead tr { background-color: var(--bg-dark); } /* Adicionado .withdrawals-detail-table thead tr */
+        .deposits-detail-table th, .affiliate-table th, .withdrawals-detail-table th { /* Adicionado .withdrawals-detail-table th */
             color: var(--text-secondary);
             font-weight: 600;
             text-transform: uppercase;
         }
-        .deposits-detail-table tbody tr:hover, .affiliate-table tbody tr:hover { background-color: #2a3038; }
-        .deposits-detail-table tbody tr:last-child td, .affiliate-table tbody tr:last-child td { border-bottom: none; }
-        .deposits-detail-table .status-cell, .affiliate-table .status-cell { font-size: 0.75rem; }
-        .deposits-detail-table .user-link, .affiliate-table .user-link {
+        .deposits-detail-table tbody tr:hover, .affiliate-table tbody tr:hover, .withdrawals-detail-table tbody tr:hover { background-color: #2a3038; } /* Adicionado .withdrawals-detail-table tbody tr */
+        .deposits-detail-table tbody tr:last-child td, .affiliate-table tbody tr:last-child td, .withdrawals-detail-table tbody tr:last-child td { border-bottom: none; } /* Adicionado .withdrawals-detail-table tbody tr:last-child td */
+        .deposits-detail-table .status-cell, .affiliate-table .status-cell, .withdrawals-detail-table .status-cell { font-size: 0.75rem; } /* Adicionado .withdrawals-detail-table .status-cell */
+
+        /* Cores para status */
+        .status-cell.status-approved { color: var(--accent-green); font-weight: 600; }
+        .status-cell.status-pending { color: var(--accent-yellow); font-weight: 600; }
+        .status-cell.status-rejected { color: var(--accent-red); font-weight: 600; }
+        .status-cell.status-processing { color: var(--accent-blue); font-weight: 600; } /* Se tiver status 'processing' */
+
+
+        .deposits-detail-table .user-link, .affiliate-table .user-link, .withdrawals-detail-table .user-link { /* Adicionado .withdrawals-detail-table .user-link */
             color: var(--accent-blue);
             text-decoration: none;
             transition: color 0.2s;
         }
-        .deposits-detail-table .user-link:hover, .affiliate-table .user-link:hover { text-decoration: underline; }
+        .deposits-detail-table .user-link:hover, .affiliate-table .user-link:hover, .withdrawals-detail-table .user-link:hover { text-decoration: underline; } /* Adicionado .withdrawals-detail-table .user-link */
 
-        /* Paginação específica para a tabela de detalhes de depósito */
-        .deposits-detail-pagination {
+        /* Paginação específica para as tabelas de detalhes */
+        .deposits-detail-pagination, .withdrawals-detail-pagination { /* Agrupado, Adicionado .withdrawals-detail-pagination */
             display: flex;
             justify-content: center;
             align-items: center;
@@ -529,7 +594,8 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             padding-top: 10px;
             border-top: 1px dashed var(--border-color);
         }
-        .deposits-detail-pagination a, .deposits-detail-pagination span {
+        .deposits-detail-pagination a, .deposits-detail-pagination span,
+        .withdrawals-detail-pagination a, .withdrawals-detail-pagination span { /* Agrupado */
             background-color: var(--bg-dark);
             color: var(--text-secondary);
             padding: 6px 10px;
@@ -539,10 +605,10 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             font-weight: 500;
             border: 1px solid var(--border-color);
         }
-        .deposits-detail-pagination a:hover { background-color: #2a3038; color: var(--text-primary); }
-        .deposits-detail-pagination span.current-page { background-color: var(--accent-blue); color: #fff; border-color: var(--accent-blue); font-weight: 600; }
-        .deposits-detail-pagination span.disabled { opacity: 0.5; cursor: not-allowed; }
-        .no-deposits-detail-found { text-align: center; color: var(--text-secondary); padding: 20px; font-style: italic; }
+        .deposits-detail-pagination a:hover, .withdrawals-detail-pagination a:hover { background-color: #2a3038; color: var(--text-primary); } /* Agrupado */
+        .deposits-detail-pagination span.current-page, .withdrawals-detail-pagination span.current-page { background-color: var(--accent-blue); color: #fff; border-color: var(--accent-blue); font-weight: 600; } /* Agrupado */
+        .deposits-detail-pagination span.disabled, .withdrawals-detail-pagination span.disabled { opacity: 0.5; cursor: not-allowed; } /* Agrupado */
+        .no-records-found { text-align: center; color: var(--text-secondary); padding: 20px; font-style: italic; } /* Renomeado para ser mais genérico */
 
         /* NOVO CARD: Estatísticas de Usuários */
         .user-stats-card, .affiliate-report-card { /* Adicionado affiliate-report-card aqui */
@@ -807,7 +873,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                             <thead>
                                 <tr>
                                     <th>ID</th>
-                                    <th>Email do Usuário</th>
+                                    <th>Usuário</th>
                                     <th>Valor (R$)</th>
                                     <th>Status</th>
                                     <th>Data</th>
@@ -821,14 +887,14 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                                     ?>
                                         <tr>
                                             <td><?= htmlspecialchars($transaction['id']) ?></td>
-                                            <td><a href="index.php?page=usuarios&id=<?= $transaction['user_id'] ?>" class="user-link"><?= htmlspecialchars($transaction['user_email']) ?></a></td>
-                                            <td><?= number_format($transaction['amount'], 2, ',', '.') ?></td>
+                                            <td><a href="index.php?page=usuarios&id=<?= $transaction['user_id'] ?>" class="user-link"><?= htmlspecialchars($transaction['user_name'] ?: $transaction['user_email']) ?></a></td>
+                                            <td>R$ <?= number_format($transaction['amount'], 2, ',', '.') ?></td>
                                             <td><span class="status-cell <?= $status_class ?>"><?= htmlspecialchars($transaction['status']) ?></span></td>
                                             <td><?= $transaction_date ?></td>
                                         </tr>
                                     <?php endforeach; ?>
                                 <?php else: ?>
-                                    <tr><td colspan="5" class="no-deposits-detail-found">Nenhum depósito encontrado para os filtros selecionados.</td></tr>
+                                    <tr><td colspan="5" class="no-records-found">Nenhum depósito encontrado para os filtros selecionados.</td></tr>
                                 <?php endif; ?>
                             </tbody>
                         </table>
@@ -957,19 +1023,107 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                                         </tr>
                                     <?php endforeach; ?>
                                 <?php else: ?>
-                                    <tr><td colspan="4" class="no-deposits-detail-found">Nenhum referenciador encontrado com afiliados ativos.</td></tr>
+                                    <tr><td colspan="4" class="no-records-found">Nenhum referenciador encontrado com afiliados ativos.</td></tr>
                                 <?php endif; ?>
                             </tbody>
                         </table>
                     </div>
                 </div>
 
-                <div class="history-section pending-withdrawals">
-                    <h3><i class="bi bi-card-checklist"></i> Saques Pendentes (Em breve...)</h3>
-                    <p class="text-secondary" style="text-align: center;">Esta seção listará as solicitações de saque pendentes para revisão.</p>
+                <div class="report-card withdrawals-details">
+                    <div class="report-card-title with-subfilter">
+                        <div>
+                            <span><i class="bi bi-wallet-minus"></i> Detalhes de Saques</span>
+                        </div>
+                        <div class="status-select-filter">
+                            <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawal_detail_status_filter' => 'all', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                               class="<?= $selected_withdrawal_status_detail === 'all' ? 'active' : '' ?>">Todos</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawal_detail_status_filter' => 'approved', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                               class="<?= $selected_withdrawal_status_detail === 'approved' ? 'active' : '' ?>">Aprovados</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawal_detail_status_filter' => 'pending', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                               class="<?= $selected_withdrawal_status_detail === 'pending' ? 'active' : '' ?>">Pendentes</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawal_detail_status_filter' => 'rejected', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                               class="<?= $selected_withdrawal_status_detail === 'rejected' ? 'active' : '' ?>">Negados</a>
+                        </div>
+                    </div>
+                    <div class="card-filter" style="margin-bottom: 1rem; width: 100%;">
+                        <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawals_detail_period' => 'today', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                           class="<?= $withdrawals_detail_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawals_detail_period' => 'week', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                           class="<?= $withdrawals_detail_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawals_detail_period' => 'month', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                           class="<?= $withdrawals_detail_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawals_detail_period' => 'until_today', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                           class="<?= $withdrawals_detail_filter['period'] === 'until_today' ? 'active' : '' ?>">Até Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => 1, 'withdrawals_detail_period' => 'all_time', 'withdrawals_detail_period_start' => null, 'withdrawals_detail_period_end' => null])) ?>"
+                           class="<?= $withdrawals_detail_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
+                        <a href="#" class="date-picker-trigger" data-param-prefix="withdrawals_detail_period">Data</a>
+                    </div>
+                    <span class="report-card-details" style="margin-bottom: 1rem;">
+                        Exibindo Saques <strong style="color: <?= $selected_withdrawal_status_detail === 'approved' ? 'var(--accent-green)' : ($selected_withdrawal_status_detail === 'pending' ? 'var(--accent-yellow)' : ($selected_withdrawal_status_detail === 'rejected' ? 'var(--accent-red)' : 'var(--text-primary)')) ?>;"><?= $withdrawal_detail_status_label ?></strong> (período: <strong><?= $withdrawals_detail_filter['label'] ?></strong>)
+                    </span>
+
+                    <div class="withdrawals-detail-table-wrapper">
+                        <table class="withdrawals-detail-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Usuário</th>
+                                    <th>Valor (R$)</th>
+                                    <th>Status</th>
+                                    <th>Data</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (!empty($withdrawals_detail_results)): ?>
+                                    <?php foreach ($withdrawals_detail_results as $withdrawal):
+                                        $withdrawal_date = date('d/m/Y H:i', strtotime($withdrawal['created_at']));
+                                        $status_class = 'status-' . strtolower(str_replace(' ', '-', $withdrawal['status']));
+                                    ?>
+                                        <tr>
+                                            <td><?= htmlspecialchars($withdrawal['id']) ?></td>
+                                            <td><a href="index.php?page=usuarios&id=<?= $withdrawal['user_id'] ?>" class="user-link"><?= htmlspecialchars($withdrawal['user_name'] ?: $withdrawal['user_email']) ?></a></td>
+                                            <td>R$ <?= number_format($withdrawal['amount'], 2, ',', '.') ?></td>
+                                            <td><span class="status-cell <?= $status_class ?>"><?= htmlspecialchars($withdrawal['status']) ?></span></td>
+                                            <td><?= $withdrawal_date ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <tr><td colspan="5" class="no-records-found">Nenhum saque encontrado para os filtros selecionados.</td></tr>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="withdrawals-detail-pagination">
+                        <?php if ($withdrawals_detail_pagination['current_page'] > 1): ?>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => $withdrawals_detail_pagination['current_page'] - 1])) ?>">Anterior</a>
+                        <?php else: ?>
+                            <span class="disabled">Anterior</span>
+                        <?php endif; ?>
+
+                        <?php
+                        $start_page_w = max(1, $withdrawals_detail_pagination['current_page'] - 2);
+                        $end_page_w = min($withdrawals_detail_pagination['total_pages'], $withdrawals_detail_pagination['current_page'] + 2);
+
+                        if ($start_page_w > 1) { echo '<span>...</span>'; }
+
+                        for ($i = $start_page_w; $i <= $end_page_w; $i++): ?>
+                            <?php if ($i == $withdrawals_detail_pagination['current_page']): ?>
+                                <span class="current-page"><?= $i ?></span>
+                            <?php else: ?>
+                                <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => $i])) ?>"><?= $i ?></a>
+                            <?php endif; ?>
+                        <?php endfor; ?>
+
+                        <?php if ($end_page_w < $withdrawals_detail_pagination['total_pages']): echo '<span>...</span>'; endif; ?>
+
+                        <?php if ($withdrawals_detail_pagination['current_page'] < $withdrawals_detail_pagination['total_pages']): ?>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['withdrawals_detail_page' => $withdrawals_detail_pagination['current_page'] + 1])) ?>">Próximo</a>
+                        <?php else: ?>
+                            <span class="disabled">Próximo</span>
+                        <?php endif; ?>
+                    </div>
                 </div>
-
-
             </div>
         </main>
     </div>
@@ -1008,13 +1162,6 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                     }
                 }
             });
-
-            // --- LÓGICA PARA LINKS DE FILTRO (Hoje/Semana/Mês/Todo Período) ---
-            // NENHUM JAVASCRIPT É NECESSÁRIO AQUI PARA REDIRECIONAR.
-            // O PHP já gera a URL completa nos 'href' dos links (ex: ?page=relatorios&deposits_revenue_period=today).
-            // O navegador seguirá esses links diretamente e o PHP no próximo carregamento
-            // definirá a classe 'active' e filtrará os dados.
-
 
             // --- Script do gráfico de Novos Usuários ---
             const ctx = document.getElementById('usersPieChart');
