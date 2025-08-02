@@ -194,7 +194,7 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
         .summary-card.finance-card .summary-card-title i { color: #ADFF2F; }
         .summary-card.default-card .summary-card-title i { color: var(--accent-blue); }
         .summary-card-value {
-            font-size: 2.8rem;
+            font-size: 1.8rem;
             font-weight: 700;
             color: var(--text-primary);
             margin-bottom: 0.5rem;
