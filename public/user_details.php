@@ -43,31 +43,33 @@ if (!$user) {
 }
 
 // --- Funções Auxiliares para Filtros de Período ---
+// Corrigido para retornar uma cláusula WHERE que *pode* ter parâmetros
+// e os parâmetros em si. A montagem final da query será mais explícita.
 function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
     $end_date = $_GET[$param_name . '_end'] ?? null;
 
     $params = [];
-    $where_clause = "";
+    $where_condition = ""; // Condição, sem o 'AND' inicial
     $label = "Todo o Período";
 
     switch ($period) {
         case 'today':
-            $where_clause = "{$date_column} >= CURRENT_DATE";
+            $where_condition = "{$date_column} >= CURRENT_DATE";
             $label = "Hoje";
             break;
         case 'week':
-            $where_clause = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP)";
+            $where_condition = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP)";
             $label = "Esta Semana";
             break;
         case 'month':
-            $where_clause = "{$date_column} >= date_trunc('month', CURRENT_TIMESTAMP)";
+            $where_condition = "{$date_column} >= date_trunc('month', CURRENT_TIMESTAMP)";
             $label = "Este Mês";
             break;
         case 'custom':
             if ($start_date && $end_date) {
-                $where_clause = "DATE({$date_column}) BETWEEN ? AND ?";
+                $where_condition = "DATE({$date_column}) BETWEEN ? AND ?";
                 $params = [$start_date, $end_date];
                 $label = date('d/m', strtotime($start_date)) . " a " . date('d/m', strtotime($end_date));
             } else {
@@ -76,30 +78,29 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
             }
             break;
         case 'all_time':
-            $where_clause = ""; 
+            $where_condition = ""; 
             $params = [];
             $label = "Todo o Período";
             break;
         default:
             $period = 'all_time';
-            $where_clause = "";
+            $where_condition = "";
             $label = "Todo o Período";
             break;
     }
-    return ['where' => $where_clause, 'params' => $params, 'label' => $label, 'period' => $period];
+    return ['condition' => $where_condition, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
 // --- Paginação Helper ---
 function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
     $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
     $total_pages = ceil($total_records / $records_per_page);
-    $offset = ($current_page - 1) * $records_per_page;
+    if ($total_pages == 0) $total_pages = 1; // Garante pelo menos 1 página se não houver registros
 
-    // Garante que a página atual não exceda o total_pages e não seja menor que 1
-    if ($current_page > $total_pages && $total_pages > 0) $current_page = $total_pages;
+    // Ajusta a página atual para não ser menor que 1 ou maior que o total_pages
+    if ($current_page > $total_pages) $current_page = $total_pages;
     if ($current_page < 1) $current_page = 1;
     
-    // Recalcula o offset após ajustar a página
     $offset = ($current_page - 1) * $records_per_page;
 
     return ['current_page' => $current_page, 'total_pages' => $total_pages, 'offset' => $offset];
@@ -111,48 +112,74 @@ $limit_results = 10;
 
 // Depósitos
 $deposits_filter = get_period_query_parts('deposits_period', 'all_time', 'created_at');
-$deposits_where = $deposits_filter['where'] ? "AND {$deposits_filter['where']}" : "";
-$deposits_count_query = $pdo->prepare("SELECT COUNT(id) FROM transactions WHERE user_id = ? AND amount > 0 AND status = 'APPROVED' {$deposits_where}");
-$deposits_count_params = array_merge([$userId], $deposits_filter['params']);
-$deposits_count_query->execute($deposits_count_params);
-$total_deposits = $deposits_count_query->fetchColumn();
+$deposits_query_base = "SELECT * FROM transactions WHERE user_id = ?";
+$deposits_count_query_base = "SELECT COUNT(id) FROM transactions WHERE user_id = ?";
+$deposits_params = [$userId];
+
+if (!empty($deposits_filter['condition'])) {
+    $deposits_query_base .= " AND {$deposits_filter['condition']}";
+    $deposits_count_query_base .= " AND {$deposits_filter['condition']}";
+    $deposits_params = array_merge($deposits_params, $deposits_filter['params']);
+}
+$deposits_query_base .= " AND amount > 0 AND status = 'APPROVED'"; // Condições fixas sempre no final do base
+$deposits_count_query_base .= " AND amount > 0 AND status = 'APPROVED'";
+
+$deposits_count_stmt = $pdo->prepare($deposits_count_query_base);
+$deposits_count_stmt->execute($deposits_params);
+$total_deposits = $deposits_count_stmt->fetchColumn();
 
 $deposits_pagination = get_pagination_params($total_deposits, $limit_results, 'deposits_page');
 
-$deposits_query = "SELECT * FROM transactions WHERE user_id = ? AND amount > 0 AND status = 'APPROVED' {$deposits_where} ORDER BY created_at DESC LIMIT {$limit_results} OFFSET {$deposits_pagination['offset']}";
-$deposits_stmt = $pdo->prepare($deposits_query);
+$deposits_query_final = "{$deposits_query_base} ORDER BY created_at DESC LIMIT {$limit_results} OFFSET {$deposits_pagination['offset']}";
+$deposits_stmt = $pdo->prepare($deposits_query_final);
 $deposits_stmt->execute($deposits_params);
 $deposits_results = $deposits_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
 // Jogadas
 $plays_filter = get_period_query_parts('plays_period', 'all_time', 'played_at');
-$plays_where = $plays_filter['where'] ? "AND {$plays_filter['where']}" : "";
-$plays_count_query = $pdo->prepare("SELECT COUNT(id) FROM historicplay WHERE user_id = ? {$plays_where}");
-$plays_count_params = array_merge([$userId], $plays_filter['params']);
-$plays_count_query->execute($plays_count_params);
-$total_plays = $plays_count_query->fetchColumn();
+$plays_query_base = "SELECT * FROM historicplay WHERE user_id = ?";
+$plays_count_query_base = "SELECT COUNT(id) FROM historicplay WHERE user_id = ?";
+$plays_params = [$userId];
+
+if (!empty($plays_filter['condition'])) {
+    $plays_query_base .= " AND {$plays_filter['condition']}";
+    $plays_count_query_base .= " AND {$plays_filter['condition']}";
+    $plays_params = array_merge($plays_params, $plays_filter['params']);
+}
+
+$plays_count_stmt = $pdo->prepare($plays_count_query_base);
+$plays_count_stmt->execute($plays_params);
+$total_plays = $plays_count_stmt->fetchColumn();
 
 $plays_pagination = get_pagination_params($total_plays, $limit_results, 'plays_page');
 
-$plays_query = "SELECT * FROM historicplay WHERE user_id = ? {$plays_where} ORDER BY played_at DESC LIMIT {$limit_results} OFFSET {$plays_pagination['offset']}";
-$plays_stmt = $pdo->prepare($plays_query);
+$plays_query_final = "{$plays_query_base} ORDER BY played_at DESC LIMIT {$limit_results} OFFSET {$plays_pagination['offset']}";
+$plays_stmt = $pdo->prepare($plays_query_final);
 $plays_stmt->execute($plays_params);
 $plays_results = $plays_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
 // Comissões
 $commissions_filter = get_period_query_parts('commissions_period', 'all_time', 'created_at');
-$commissions_where = $commissions_filter['where'] ? "AND {$commissions_filter['where']}" : "";
-$commissions_count_query = $pdo->prepare("SELECT COUNT(id) FROM commission_transactions WHERE user_id = ? {$commissions_where}");
-$commissions_count_params = array_merge([$userId], $commissions_filter['params']);
-$commissions_count_query->execute($commissions_count_params);
-$total_commissions = $commissions_count_query->fetchColumn();
+$commissions_query_base = "SELECT * FROM commission_transactions WHERE user_id = ?";
+$commissions_count_query_base = "SELECT COUNT(id) FROM commission_transactions WHERE user_id = ?";
+$commissions_params = [$userId];
+
+if (!empty($commissions_filter['condition'])) {
+    $commissions_query_base .= " AND {$commissions_filter['condition']}";
+    $commissions_count_query_base .= " AND {$commissions_filter['condition']}";
+    $commissions_params = array_merge($commissions_params, $commissions_filter['params']);
+}
+
+$commissions_count_stmt = $pdo->prepare($commissions_count_query_base);
+$commissions_count_stmt->execute($commissions_params);
+$total_commissions = $commissions_count_stmt->fetchColumn();
 
 $commissions_pagination = get_pagination_params($total_commissions, $limit_results, 'commissions_page');
 
-$commissions_query = "SELECT * FROM commission_transactions WHERE user_id = ? {$commissions_where} ORDER BY created_at DESC LIMIT {$limit_results} OFFSET {$commissions_pagination['offset']}";
-$commissions_stmt = $pdo->prepare($commissions_query);
+$commissions_query_final = "{$commissions_query_base} ORDER BY created_at DESC LIMIT {$limit_results} OFFSET {$commissions_pagination['offset']}";
+$commissions_stmt = $pdo->prepare($commissions_query_final);
 $commissions_stmt->execute($commissions_params);
 $commissions_results = $commissions_stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -544,6 +571,85 @@ if (isset($_GET['status'])) {
             opacity: 0.5;
             cursor: not-allowed;
         }
+
+        /* Estilos do Modal de Confirmação (copiado do financeiro.php) */
+        .confirmation-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            visibility: hidden;
+            opacity: 0;
+            transition: visibility 0s, opacity 0.3s ease-in-out;
+        }
+        .confirmation-modal.show {
+            visibility: visible;
+            opacity: 1;
+        }
+        .modal-content {
+            background-color: var(--bg-light);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 2rem;
+            width: 90%;
+            max-width: 450px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            position: relative;
+        }
+        .modal-content h3 {
+            color: var(--accent-red);
+            margin-top: 0;
+            margin-bottom: 1rem;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+        }
+        .modal-content h3 i {
+            font-size: 2rem;
+        }
+        .modal-content p {
+            color: var(--text-primary);
+            margin-bottom: 1.5rem;
+            line-height: 1.6;
+        }
+        .modal-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 1rem;
+        }
+        .modal-button {
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+            border: none;
+        }
+        .modal-button.cancel {
+            background-color: var(--text-secondary);
+            color: var(--text-primary);
+        }
+        .modal-button.cancel:hover {
+            background-color: #7a828b;
+            transform: translateY(-1px);
+        }
+        .modal-button.confirm {
+            background-color: var(--delete-btn-bg);
+            color: #fff;
+        }
+        .modal-button.confirm:hover {
+            background-color: var(--delete-btn-hover);
+            transform: translateY(-1px);
+        }
     </style>
 </head>
 <body>
@@ -678,13 +784,22 @@ if (isset($_GET['status'])) {
                         <span class="disabled">Anterior</span>
                     <?php endif; ?>
 
-                    <?php for ($i = 1; $i <= $deposits_pagination['total_pages']; $i++): ?>
+                    <?php 
+                    // Limita o número de páginas exibidas para evitar muitas bolinhas
+                    $start_page = max(1, $deposits_pagination['current_page'] - 2);
+                    $end_page = min($deposits_pagination['total_pages'], $deposits_pagination['current_page'] + 2);
+
+                    if ($start_page > 1) { echo '<span>...</span>'; } // Reticências no início
+                    
+                    for ($i = $start_page; $i <= $end_page; $i++): ?>
                         <?php if ($i == $deposits_pagination['current_page']): ?>
                             <span class="current-page"><?= $i ?></span>
                         <?php else: ?>
                             <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => $i])) ?>"><?= $i ?></a>
                         <?php endif; ?>
                     <?php endfor; ?>
+
+                    <?php if ($end_page < $deposits_pagination['total_pages']): echo '<span>...</span>'; endif; // Reticências no final ?>
 
                     <?php if ($deposits_pagination['current_page'] < $deposits_pagination['total_pages']): ?>
                         <a href="?<?= http_build_query(array_merge($_GET, ['deposits_page' => $deposits_pagination['current_page'] + 1])) ?>">Próximo</a>
@@ -735,13 +850,21 @@ if (isset($_GET['status'])) {
                         <span class="disabled">Anterior</span>
                     <?php endif; ?>
 
-                    <?php for ($i = 1; $i <= $plays_pagination['total_pages']; $i++): ?>
+                    <?php 
+                    $start_page = max(1, $plays_pagination['current_page'] - 2);
+                    $end_page = min($plays_pagination['total_pages'], $plays_pagination['current_page'] + 2);
+
+                    if ($start_page > 1) { echo '<span>...</span>'; }
+                    
+                    for ($i = $start_page; $i <= $end_page; $i++): ?>
                         <?php if ($i == $plays_pagination['current_page']): ?>
                             <span class="current-page"><?= $i ?></span>
                         <?php else: ?>
                             <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => $i])) ?>"><?= $i ?></a>
                         <?php endif; ?>
                     <?php endfor; ?>
+
+                    <?php if ($end_page < $plays_pagination['total_pages']): echo '<span>...</span>'; endif; ?>
 
                     <?php if ($plays_pagination['current_page'] < $plays_pagination['total_pages']): ?>
                         <a href="?<?= http_build_query(array_merge($_GET, ['plays_page' => $plays_pagination['current_page'] + 1])) ?>">Próximo</a>
@@ -793,13 +916,21 @@ if (isset($_GET['status'])) {
                         <span class="disabled">Anterior</span>
                     <?php endif; ?>
 
-                    <?php for ($i = 1; $i <= $commissions_pagination['total_pages']; $i++): ?>
+                    <?php 
+                    $start_page = max(1, $commissions_pagination['current_page'] - 2);
+                    $end_page = min($commissions_pagination['total_pages'], $commissions_pagination['current_page'] + 2);
+
+                    if ($start_page > 1) { echo '<span>...</span>'; }
+                    
+                    for ($i = $start_page; $i <= $end_page; $i++): ?>
                         <?php if ($i == $commissions_pagination['current_page']): ?>
                             <span class="current-page"><?= $i ?></span>
                         <?php else: ?>
                             <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => $i])) ?>"><?= $i ?></a>
                         <?php endif; ?>
                     <?php endfor; ?>
+
+                    <?php if ($end_page < $commissions_pagination['total_pages']): echo '<span>...</span>'; endif; ?>
 
                     <?php if ($commissions_pagination['current_page'] < $commissions_pagination['total_pages']): ?>
                         <a href="?<?= http_build_query(array_merge($_GET, ['commissions_page' => $commissions_pagination['current_page'] + 1])) ?>">Próximo</a>
@@ -843,7 +974,7 @@ if (isset($_GET['status'])) {
                         url.searchParams.set(paramPrefix + '_end', endDate);
                         
                         // Reseta a paginação ao aplicar um filtro de data
-                        url.searchParams.set(paramPrefix.replace('period', 'page'), 1); 
+                        url.searchParams.set(paramPrefix.replace('_period', '_page'), 1); 
                         
                         url.searchParams.set('id', <?= json_encode($userId) ?>); // Garante que o user_id seja mantido
 
@@ -969,7 +1100,7 @@ if (isset($_GET['status'])) {
                     const currentStatus = this.dataset.currentStatus === 'true'; // Converte para booleano
                     const actionText = currentStatus ? 'DESBLOQUEAR' : 'BLOQUEAR';
                     const message = `Tem certeza que deseja **${actionText}** o acesso do usuário **${userName}** ao sistema?` +
-                                    `<br><br>Ele(a) ${currentStatus ? 'NÃO poderá mais fazer login.' : 'poderá fazer login novamente.'}`;
+                                    `<br><br>Ele(a) ${currentStatus ? 'poderá fazer login novamente.' : 'NÃO poderá mais fazer login.'}`; // Mensagem ajustada
 
                     showConfirmationModal(message, function() {
                         const form = document.createElement('form');
@@ -988,7 +1119,7 @@ if (isset($_GET['status'])) {
                         userIdInput.value = userId;
                         form.appendChild(userIdInput);
 
-                        const currentStatusInput = document.createElement('input'); // Envia o status atual
+                        const currentStatusInput = document.createElement('input');
                         currentStatusInput.type = 'hidden';
                         currentStatusInput.name = 'current_status';
                         currentStatusInput.value = currentStatus ? 'true' : 'false';
