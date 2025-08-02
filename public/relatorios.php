@@ -9,7 +9,7 @@ date_default_timezone_set('America/Sao_Paulo');
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'relatorios'; // Define a página atual para o menu de navegação lateral
 
-// --- Funções Auxiliares para Filtros de Período ---
+// --- Funções Auxiliares para Filtros de Período (MOVIDAS PARA O INÍCIO) ---
 function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
@@ -64,6 +64,21 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
     return ['condition' => $where_condition, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
+// --- Paginação Helper (MOVIDA PARA O INÍCIO) ---
+function get_pagination_params($total_records, $records_per_page, $current_page_param_name) {
+    $current_page = filter_input(INPUT_GET, $current_page_param_name, FILTER_VALIDATE_INT) ?: 1;
+    $total_pages = ceil($total_records / $records_per_page);
+    if ($total_pages == 0) $total_pages = 1;
+
+    if ($current_page > $total_pages) $current_page = $total_pages;
+    if ($current_page < 1) $current_page = 1;
+
+    $offset = ($current_page - 1) * $records_per_page;
+
+    return ['current_page' => $current_page, 'total_pages' => $total_pages, 'offset' => $offset];
+}
+
+
 // --- Lógica de Carregamento de Dados para Relatórios ---
 global $pdo;
 
@@ -96,7 +111,6 @@ $current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->f
 
 // Lógica para o card de Detalhes de Depósitos (APROVADOS OU PENDENTES)
 $selected_deposit_status_detail = $_GET['deposit_detail_status_filter'] ?? 'all';
-// CORRIGIDO: Passando 't.created_at' para evitar ambiguidade.
 $all_deposits_detail_filter = get_period_query_parts('all_deposits_detail_period', 'until_today', 't.created_at');
 
 $deposit_detail_status_condition = "";
@@ -148,10 +162,9 @@ $deposits_detail_stmt->execute($all_deposits_detail_filter['params']);
 $deposits_detail_results = $deposits_detail_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
-// --- NOVO: Dados para o Card de Estatísticas de Usuários ---
+// --- Dados para o Card de Estatísticas de Usuários ---
 
 // Filtros para Novos Usuários
-// Corrigido: Passando 'u.created_at' para evitar ambiguidade.
 $new_users_filter = get_period_query_parts('new_users_period', 'today', 'u.created_at');
 $new_users_where = $new_users_filter['condition'] ? "AND ({$new_users_filter['condition']})" : "";
 
@@ -170,7 +183,6 @@ $users_with_deposits_stmt = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM tra
 $users_with_pending_deposits_stmt = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM transactions WHERE amount > 0 AND status = 'PENDING'")->fetchColumn();
 
 // Usuários que se cadastraram mas não depositaram (usuários sem nenhuma transação > 0)
-// Ajustado para um LEFT JOIN para ser mais preciso
 $users_no_deposits_stmt = $pdo->query("
     SELECT COUNT(u.id)
     FROM users u
@@ -183,13 +195,11 @@ $users_no_deposits_stmt = $pdo->query("
 $blocked_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE is_blocked = TRUE")->fetchColumn();
 
 // Usuários Administradores (Assumindo que admins têm um 'is_admin' TRUE ou um 'role' de admin)
-// Ajuste esta consulta se a lógica de admin for diferente na sua tabela 'users'
+// Se não tiver 'is_admin', remova a linha abaixo e defina $admin_users_count = 0; ou N/A.
 $admin_users_count = $pdo->query("SELECT COUNT(id) FROM users WHERE is_admin = TRUE")->fetchColumn();
-// Se não tiver is_admin, remova esta linha ou use: // $admin_users_count = 'N/A';
 
 
 // --- Dados para Gráfico de Novos Usuários no Mês (Original) ---
-// CORRIGIDO: Passando 'u.created_at' para evitar ambiguidade.
 $users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN u.created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN u.created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users u");
 $stats_users = $users_stats_stmt->fetch(PDO::FETCH_ASSOC);
 $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users_today'];
@@ -246,8 +256,8 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             grid-template-areas:
                 "total_revenue       faturamento_period  saques_aprovados"
                 "deposits_details    deposits_details    users_stats"
-                "deposits_details    deposits_details    users_chart"; /* Novo layout */
-            grid-template-columns: 1.5fr 1fr 1fr; /* Coluna da esquerda maior */
+                "deposits_details    deposits_details    users_chart";
+            grid-template-columns: 1.5fr 1fr 1fr;
             gap: 1.5rem;
             margin-bottom: 2rem;
         }
@@ -256,16 +266,16 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .report-card.total-revenue { grid-area: total_revenue; }
         .report-card.faturamento-period { grid-area: faturamento_period; }
         .report-card.saques-aprovados { grid-area: saques_aprovados; }
-        .report-card.deposits-details { grid-area: deposits_details; } /* Novo card de detalhes */
-        .report-card.users-stats { grid-area: users_stats; } /* Novo card de estatísticas de usuário */
-        .chart-container.users-chart { grid-area: users_chart; } /* Gráfico de usuários */
+        .report-card.deposits-details { grid-area: deposits_details; }
+        .report-card.users-stats { grid-area: users_stats; }
+        .chart-container.users-chart { grid-area: users_chart; }
 
         /* Responsividade para a grid de relatórios */
         @media (max-width: 1200px) {
             .report-grid-area {
                 grid-template-areas:
                     "total_revenue      faturamento_period"
-                    "saques_aprovados   saques_aprovados" /* Saques em linha separada */
+                    "saques_aprovados   saques_aprovados"
                     "deposits_details   deposits_details"
                     "users_stats        users_stats"
                     "users_chart        users_chart";
@@ -399,7 +409,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             border: 1px solid var(--border-color);
             margin-bottom: 2rem;
             text-align: center;
-            max-width: 400px; /* Reduzindo o max-width */
+            max-width: 400px;
             width: 100%;
             margin-left: auto;
             margin-right: auto;
@@ -770,16 +780,8 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
 
                     <div class="chart-wrapper">
                         <h4 class="chart-title">Distribuição de Novos Usuários (Este Mês)</h4>
-                        <div style="width: 100%; max-width: 250px; margin: auto;">
-                            <canvas id="usersPieChart"></canvas>
+                        <div style="width: 100%; max-width: 250px; margin: auto;"> <canvas id="usersPieChart"></canvas>
                         </div>
-                    </div>
-                </div>
-
-                <div class="chart-container users-chart">
-                    <h2><i class="bi bi-person-plus-fill"></i> Novos Usuários no Mês</h2>
-                    <div class="chart-canvas-wrapper">
-                        <canvas id="usersPieChart"></canvas>
                     </div>
                 </div>
             </div>
