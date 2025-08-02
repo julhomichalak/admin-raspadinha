@@ -9,7 +9,7 @@ date_default_timezone_set('America/Sao_Paulo');
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'relatorios'; // Define a página atual para o menu de navegação lateral
 
-// --- Funções Auxiliares para Filtros de Período (Repetidas aqui ou em um helper.php) ---
+// --- Funções Auxiliares para Filtros de Período ---
 function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
@@ -53,9 +53,8 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
             $where_condition = "{$date_column} <= (CURRENT_DATE + INTERVAL '1 day' - INTERVAL '1 second')"; // Até o final de hoje
             $label = "Até Hoje";
             break;
-        case 'all_including_future': // NOVO: Todas, incluindo futuras
-            // Nenhuma condição WHERE específica para a data, apenas status
-            $where_condition = "";
+        case 'all_including_future': // NOVO: Todas, incluindo futuras (se houver created_at no futuro)
+            $where_condition = ""; // Sem condição WHERE específica para a data, apenas status
             $label = "Todas (Futuras incluídas)";
             break;
         default:
@@ -68,11 +67,11 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
 }
 
 // --- Lógica de Carregamento de Dados para Relatórios ---
-global $pdo; // Garante que $pdo esteja acessível
+global $pdo;
 
 // Filtros para Faturamento (Depósitos Aprovados)
 $deposits_revenue_filter = get_period_query_parts('deposits_revenue_period', 'today', 'created_at');
-$deposits_revenue_where = $deposits_revenue_filter['condition'] ? "AND ({$deposits_revenue_filter['condition']})" : ""; // Adiciona parênteses
+$deposits_revenue_where = $deposits_revenue_filter['condition'] ? "AND ({$deposits_revenue_filter['condition']})" : "";
 
 // Busca Faturamento Total (todos os tempos)
 $total_revenue = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE amount > 0 AND status = 'APPROVED'")->fetchColumn();
@@ -97,20 +96,41 @@ $current_approved_withdrawals_stmt->execute($approved_withdrawals_filter['params
 $current_period_approved_withdrawals = abs($current_approved_withdrawals_stmt->fetchColumn());
 
 
-// NOVO: Filtros para Total de Depósitos (APROVADOS OU PENDENTES)
-$all_deposits_filter = get_period_query_parts('all_deposits_period', 'until_today', 'created_at'); // Default para 'até hoje'
+// NOVO: Lógica para Total de Depósitos (APROVADOS OU PENDENTES) com filtro de status
+$selected_deposit_status = $_GET['deposit_status_filter'] ?? 'all'; // 'approved', 'pending', 'all' (default)
+
+$all_deposits_filter = get_period_query_parts('all_deposits_period', 'until_today', 'created_at');
 $all_deposits_where = $all_deposits_filter['condition'] ? "AND ({$all_deposits_filter['condition']})" : "";
+
+$deposit_status_condition = "";
+$deposit_status_label = "Aprovados e Pendentes";
+
+switch ($selected_deposit_status) {
+    case 'approved':
+        $deposit_status_condition = "AND status = 'APPROVED'";
+        $deposit_status_label = "Aprovados";
+        break;
+    case 'pending':
+        $deposit_status_condition = "AND status = 'PENDING'";
+        $deposit_status_label = "Pendentes";
+        break;
+    case 'all': // 'all' covers both, so no extra status condition needed as base query handles it
+    default:
+        $deposit_status_condition = "AND (status = 'APPROVED' OR status = 'PENDING')";
+        $deposit_status_label = "Aprovados e Pendentes";
+        break;
+}
 
 $all_deposits_total_stmt = $pdo->prepare("
     SELECT COALESCE(SUM(amount), 0)
     FROM transactions
-    WHERE amount > 0 AND (status = 'APPROVED' OR status = 'PENDING') {$all_deposits_where}
+    WHERE amount > 0 {$deposit_status_condition} {$all_deposits_where}
 ");
 $all_deposits_total_stmt->execute($all_deposits_filter['params']);
 $all_deposits_current_period = $all_deposits_total_stmt->fetchColumn();
 
 
-// --- Dados para Gráfico de Novos Usuários (Mantido) ---
+// --- Dados para Gráfico de Novos Usuários (Mantido do código original) ---
 $users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users");
 $stats_users = $users_stats_stmt->fetch(PDO::FETCH_ASSOC);
 $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users_today'];
@@ -162,10 +182,12 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         /* Estilos de Card genéricos para relatórios */
         .report-card-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            /* Reorganizado para 3 colunas, com a última podendo ser diferente se houver cards menores */
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
             gap: 1.5rem;
             margin-bottom: 2rem;
         }
+
         .report-card {
             background-color: var(--bg-light);
             padding: 1.5rem;
@@ -228,6 +250,36 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             color: #fff;
             font-weight: 600;
         }
+        /* NOVO: Estilo para o seletor de status do depósito */
+        .status-select-filter {
+            display: flex;
+            gap: 5px; /* Espaçamento entre os botões */
+            background-color: var(--bg-dark);
+            padding: 4px;
+            border-radius: 6px;
+            margin-top: 10px; /* Espaçamento da linha de título */
+            width: fit-content; /* Ajusta a largura ao conteúdo */
+        }
+        .status-select-filter a {
+            text-decoration: none;
+            color: var(--text-secondary);
+            font-size: 0.75rem;
+            padding: 4px 8px;
+            border-radius: 4px;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .status-select-filter a:hover {
+            background-color: #30363d;
+            color: var(--text-primary);
+        }
+        .status-select-filter a.active {
+            background-color: var(--accent-blue);
+            color: #fff;
+            font-weight: 600;
+        }
+
+
         /* Estilos Flatpickr (copiados) */
         .flatpickr-calendar { background: #161B22; border-color: var(--border-color); border-radius: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); color: var(--text-primary); }
         .flatpickr-months .flatpickr-month, .flatpickr-current-month { color: inherit; fill: var(--text-primary); }
@@ -246,6 +298,11 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             border: 1px solid var(--border-color);
             margin-bottom: 2rem;
             text-align: center;
+            /* Define o tamanho máximo para que não cresça demais */
+            max-width: 500px; /* Ajuste este valor conforme necessário */
+            width: 100%; /* Garante responsividade dentro do max-width */
+            margin-left: auto; /* Centraliza ou realoca */
+            margin-right: auto; /* Centraliza ou realoca */
         }
         .chart-container h2 {
             font-size: 1.3rem;
@@ -286,7 +343,7 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                         <span><i class="bi bi-coin"></i> Faturamento Total</span>
                     </div>
                     <span class="report-card-value">R$ <?= number_format($total_revenue, 2, ',', '.') ?></span>
-                    <span class="report-card-details">Total arrecadado em depósitos aprovados.</span>
+                    <span class="report-card-details">Total arrecadado em depósitos aprovados (todos os tempos).</span>
                 </div>
 
                 <div class="report-card">
@@ -328,33 +385,40 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                 </div>
 
                 <div class="report-card">
-                    <div class="report-card-title">
-                        <span><i class="bi bi-cash-stack"></i> Total Depósitos (Aprov./Pend.)</span>
-                        <div class="card-filter">
-                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'today', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $all_deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
-                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'week', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $all_deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
-                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'month', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $all_deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
-                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'until_today', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $all_deposits_filter['period'] === 'until_today' ? 'active' : '' ?>">Até Hoje</a>
-                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'all_time', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $all_deposits_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
-                            <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'all_including_future', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
-                               class="<?= $all_deposits_filter['period'] === 'all_including_future' ? 'active' : '' ?>">Incl. Futuras</a>
-                            <a href="#" class="date-picker-trigger" data-param-prefix="all_deposits_period">Data</a>
+                    <div class="report-card-title" style="flex-direction: column; align-items: flex-start; gap: 5px;">
+                        <span><i class="bi bi-receipt-cutoff"></i> Total Depósitos (Por Status)</span>
+                        <div class="status-select-filter">
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposit_status_filter' => 'all', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $selected_deposit_status === 'all' ? 'active' : '' ?>">Todos</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposit_status_filter' => 'approved', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $selected_deposit_status === 'approved' ? 'active' : '' ?>">Aprovados</a>
+                            <a href="?<?= http_build_query(array_merge($_GET, ['deposit_status_filter' => 'pending', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                               class="<?= $selected_deposit_status === 'pending' ? 'active' : '' ?>">Pendentes</a>
                         </div>
                     </div>
                     <span class="report-card-value">R$ <?= number_format($all_deposits_current_period, 2, ',', '.') ?></span>
-                    <span class="report-card-details">Depósitos aprovados e pendentes: <strong><?= $all_deposits_filter['label'] ?></strong></span>
+                    <span class="report-card-details">Depósitos <strong style="color: <?= $selected_deposit_status === 'approved' ? 'var(--accent-green)' : ($selected_deposit_status === 'pending' ? 'var(--accent-yellow)' : 'var(--text-primary)') ?>;"><?= $deposit_status_label ?></strong> (período: <strong><?= $all_deposits_filter['label'] ?></strong>)</span>
+                    <div class="card-filter" style="margin-top: 15px;">
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'today', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                           class="<?= $all_deposits_filter['period'] === 'today' ? 'active' : '' ?>">Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'week', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                           class="<?= $all_deposits_filter['period'] === 'week' ? 'active' : '' ?>">Semana</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'month', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                           class="<?= $all_deposits_filter['period'] === 'month' ? 'active' : '' ?>">Mês</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'until_today', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                           class="<?= $all_deposits_filter['period'] === 'until_today' ? 'active' : '' ?>">Até Hoje</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'all_time', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                           class="<?= $all_deposits_filter['period'] === 'all_time' ? 'active' : '' ?>">Todo Período</a>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['all_deposits_period' => 'all_including_future', 'all_deposits_period_start' => null, 'all_deposits_period_end' => null])) ?>"
+                           class="<?= $all_deposits_filter['period'] === 'all_including_future' ? 'active' : '' ?>">Incl. Futuras</a>
+                        <a href="#" class="date-picker-trigger" data-param-prefix="all_deposits_period">Data</a>
+                    </div>
                 </div>
             </div>
 
             <div class="chart-container">
                 <h2><i class="bi bi-person-plus-fill"></i> Novos Usuários no Mês</h2>
-                <div style="max-width: 400px; margin: auto;">
-                    <canvas id="usersPieChart"></canvas>
+                <div style="width: 100%; max-width: 350px; margin: auto;"> <canvas id="usersPieChart"></canvas>
                 </div>
             </div>
 
@@ -397,10 +461,9 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
             // O PHP já gera a URL completa nos 'href' dos links (ex: ?page=relatorios&deposits_revenue_period=today).
             // O navegador seguirá esses links diretamente e o PHP no próximo carregamento
             // definirá a classe 'active' e filtrará os dados.
-            // Isso também impede o scroll para o topo desnecessário que acontece com e.preventDefault() + window.location.href.
 
 
-            // --- Script do gráfico de Novos Usuários (Mantido do original) ---
+            // --- Script do gráfico de Novos Usuários ---
             const ctx = document.getElementById('usersPieChart');
             if (ctx) {
                 new Chart(ctx, {
@@ -418,10 +481,10 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
                         plugins: {
                             legend: {
                                 labels: {
-                                    color: 'var(--text-primary)' // Cor do texto da legenda
+                                    color: 'var(--text-primary)'
                                 }
                             },
-                            tooltip: { // Melhorar tooltip para moeda
+                            tooltip: {
                                 callbacks: {
                                     label: function(context) {
                                         let label = context.label || '';
