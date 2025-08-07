@@ -17,7 +17,7 @@ if (!$userId) {
     exit;
 }
 
-// Lógica para atualizar o saldo (manter separada por ser uma ação mais direta)
+// Lógica para atualizar o saldo principal (manter separada por ser uma ação mais direta)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_balance'])) {
     $raw_saldo = str_replace(['R$', '.', ','], ['', '', '.'], $_POST['saldo_masked']);
     $newBalance = filter_var($raw_saldo, FILTER_VALIDATE_FLOAT);
@@ -84,7 +84,7 @@ $stmt_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM withdrawal
 $stmt_withdrawn->execute([$userId]);
 $total_withdrawn_approved = $stmt_withdrawn->fetchColumn();
 
-// NOVO: Busca o total de comissões sacadas
+// NOVO: Busca o total de comissões sacadas (considerando a transferência para o saldo principal como saque)
 $total_commission_withdrawn_approved = 0;
 $stmt_commission_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM commission_transactions WHERE user_id = ? AND type = 'commission_to_main_transfer' AND status = 'COMPLETED'");
 $stmt_commission_withdrawn->execute([$userId]);
@@ -399,44 +399,34 @@ if (isset($_GET['status'])) {
         .details-item.commission-withdrawn span { color: var(--accent-red); }
 
         /* NOVO Card de Afiliados - Estilo */
-        .affiliate-card {
+        .affiliate-section {
             background-color: var(--bg-light);
             padding: 1.5rem;
             border-radius: 10px;
             border: 1px solid var(--border-color);
             margin-bottom: 2rem; /* Espaço após o card */
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
         }
-        .affiliate-card h3 {
+        .affiliate-section h3 {
             color: var(--text-primary);
             font-size: 1.3rem;
             font-weight: 600;
-            margin-bottom: 1rem;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.8rem;
+            margin-top: 0;
+            margin-bottom: 1.5rem;
             display: flex;
             align-items: center;
             gap: 0.5rem;
-            border-bottom: 1px solid var(--border-color);
-            padding-bottom: 0.8rem;
-            width: 100%;
-            justify-content: center;
+            justify-content: space-between;
         }
-        .affiliate-card .icon-large {
-            font-size: 3rem;
-            color: var(--accent-green); /* Cor para destacar afiliados */
-            margin-bottom: 0.8rem;
-        }
-        .affiliate-card .count-number {
-            font-size: 2.5rem;
-            font-weight: 700;
+        .affiliate-section .affiliate-count {
             color: var(--accent-green);
-            margin-bottom: 0.5rem;
+            font-weight: bold;
         }
-        .affiliate-card .count-label {
+        .affiliate-section .no-data {
+            text-align: center;
             color: var(--text-secondary);
-            font-size: 1rem;
+            padding: 2rem 0;
         }
 
         /* Formulários de Edição */
@@ -850,7 +840,7 @@ if (isset($_GET['status'])) {
                             <?php if (!empty($referral_levels)): ?>
                                 <?php foreach ($referral_levels as $level): ?>
                                     <option value="<?= htmlspecialchars($level['id']) ?>"
-                                            <?= ($level['id'] == $user['level_id']) ? 'selected' : '' ?>>
+                                                <?= ($level['id'] == $user['level_id']) ? 'selected' : '' ?>>
                                         <?= htmlspecialchars($level['name']) ?>
                                     </option>
                                 <?php endforeach; ?>
@@ -874,21 +864,27 @@ if (isset($_GET['status'])) {
 
                 <h3><i class="bi bi-wallet2"></i> Dados Financeiros</h3>
                 <div class="details-grid">
-                    <div class="details-item balance"><strong>Saldo Atual:</strong> <span>R$ <?= number_format($user['saldo'], 2, ',', '.') ?></span></div>
-                    <div class="details-item commission"><strong>Comissão em Saldo:</strong> <span>R$ <?= number_format($user['commission_balance'], 2, ',', '.') ?></span></div>
+                    <div class="details-item balance"><strong>Saldo Principal:</strong> <span>R$ <?= number_format($user['saldo'], 2, ',', '.') ?></span></div>
+                    <div class="details-item commission"><strong>Saldo de Comissão:</strong> <span>R$ <?= number_format($user['commission_balance'], 2, ',', '.') ?></span></div>
                     <div class="details-item"><strong>Total Depositado:</strong> <span>R$ <?= number_format($user['total_deposited'], 2, ',', '.') ?></span></div>
-                    <div class="details-item total-withdrawn"><strong>Total Sacado:</strong> <span>R$ <?= number_format($user['total_withdrawn'], 2, ',', '.') ?></span></div>
+                    <div class="details-item total-withdrawn"><strong>Total Sacado:</strong> <span>R$ <?= number_format($total_withdrawn_approved, 2, ',', '.') ?></span></div>
                     <div class="details-item"><strong>Ganhos Cashback:</strong> <span>R$ <?= number_format($user['cashback_earnings'], 2, ',', '.') ?></span></div>
                     <div class="details-item"><strong>Comissão Ganhada:</strong> <span>R$ <?= number_format($user['total_commission_earned'], 2, ',', '.') ?></span></div>
-                    <div class="details-item"><strong>Comissão Sacada:</strong> <span>R$ <?= number_format($user['total_commission_withdrawn'], 2, ',', '.') ?></span></div>
+                    <div class="details-item commission-withdrawn"><strong>Comissão Sacada:</strong> <span>R$ <?= number_format($total_commission_withdrawn_approved, 2, ',', '.') ?></span></div>
                     <div class="details-item"><strong>Taxa Comissão:</strong> <span><?= htmlspecialchars($user['commission_rate'] * 100) ?>%</span></div>
                 </div>
 
                 <h3><i class="bi bi-gear-fill"></i> Gerenciamento de Saldo e Acesso</h3>
                 <form method="POST" action="user_details.php?id=<?= $userId ?>" class="form-inline">
-                    <label for="saldo_masked"><i class="bi bi-currency-dollar"></i> Alterar Saldo:</label>
+                    <label for="saldo_masked"><i class="bi bi-currency-dollar"></i> Saldo Principal:</label>
                     <input type="text" name="saldo_masked" id="saldo_masked" value="R$ <?= number_format($user['saldo'], 2, ',', '.') ?>">
-                    <button type="submit" name="update_balance"><i class="bi bi-save"></i> Salvar Saldo</button>
+                    <button type="submit" name="update_balance"><i class="bi bi-save"></i> Atualizar Saldo</button>
+                </form>
+
+                <form method="POST" action="user_details.php?id=<?= $userId ?>" class="form-inline" style="margin-top: 1rem;">
+                    <label for="commission_amount_masked"><i class="bi bi-piggy-bank"></i> Adicionar Comissão:</label>
+                    <input type="text" name="commission_amount_masked" id="commission_amount_masked" value="R$ 0,00">
+                    <button type="submit" name="add_commission_balance"><i class="bi bi-plus-circle"></i> Adicionar</button>
                 </form>
 
                 <div class="user-management-actions">
@@ -909,15 +905,31 @@ if (isset($_GET['status'])) {
                 </div>
             </div>
 
-            <div class="affiliate-card">
-                <h3><i class="bi bi-people-fill icon-large"></i> Afiliados Diretos</h3>
-                <span class="count-number"><?= $affiliates_count ?></span>
-                <span class="count-label">usuários indicados</span>
-                <?php if ($affiliates_count > 0): ?>
-                    <p class="text-secondary" style="margin-top: 10px;">Clique aqui para ver a lista de afiliados (funcionalidade futura).</p>
-                    <?php endif; ?>
+            <div class="affiliate-section">
+                <h3><i class="bi bi-people-fill"></i> Afiliados Diretos (<?= $affiliates_count ?>)</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Nome</th>
+                            <th>Email</th>
+                            <th>Data de Cadastro</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (!empty($affiliates_list)): ?>
+                            <?php foreach ($affiliates_list as $affiliate): ?>
+                                <tr>
+                                    <td><?= htmlspecialchars($affiliate['name']) ?></td>
+                                    <td><?= htmlspecialchars($affiliate['email']) ?></td>
+                                    <td><?= date('d/m/Y H:i', strtotime($affiliate['created_at'])) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <tr class="no-data-row"><td colspan="3">Este usuário não possui afiliados diretos.</td></tr>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
             </div>
-
 
             <div class="history-section">
                 <h3>
@@ -1136,10 +1148,8 @@ if (isset($_GET['status'])) {
     <script src="https://cdn.jsdelivr.net/npm/vanilla-masker@1.2.0/lib/vanilla-masker.min.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
-            // Inicializar a máscara de BRL no campo de saldo
+            // Inicializar a máscara de BRL no campo de saldo principal
             const saldoInput = document.getElementById('saldo_masked');
-            const commissionInput = document.getElementById('commission_amount_masked');
-
             if (saldoInput) {
                 VMasker(saldoInput).maskMoney({
                     precision: 2,
@@ -1151,6 +1161,7 @@ if (isset($_GET['status'])) {
             }
 
             // NOVA MÁSCARA para o campo de comissão
+            const commissionInput = document.getElementById('commission_amount_masked');
             if (commissionInput) {
                  VMasker(commissionInput).maskMoney({
                     precision: 2,
