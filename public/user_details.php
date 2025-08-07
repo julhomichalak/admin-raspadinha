@@ -82,10 +82,17 @@ $affiliates_count = $affiliates_count_stmt->fetchColumn();
 // ✅ NOVO: CÁLCULOS AJUSTADOS CONFORME A REQUISIÇÃO
 // =========================================================
 
+// Total Depositado (do saldo principal)
+$total_main_deposited = 0;
+$stmt_main_deposited = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE user_id = ? AND type = 'deposit' AND status = 'APPROVED'");
+$stmt_main_deposited->execute([$userId]);
+$total_main_deposited = $stmt_main_deposited->fetchColumn();
+
+
 // Total Sacado (do saldo principal)
-// Ignora saques de comissão com tipo 'WITHDRAWAL' do histórico
+// Agora filtra por descrição para excluir saques de comissão antigos
 $total_main_withdrawn = 0;
-$stmt_main_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(ABS(amount)), 0) FROM transactions WHERE user_id = ? AND type = 'WITHDRAWAL' AND description LIKE 'SolicitaþÒo de Saque - Saldo Principal%' AND status = 'APPROVED'");
+$stmt_main_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(ABS(amount)), 0) FROM transactions WHERE user_id = ? AND type = 'WITHDRAWAL' AND status = 'APPROVED' AND description NOT LIKE 'SolicitaþÒo de Saque - Saldo de ComissÒo%'");
 $stmt_main_withdrawn->execute([$userId]);
 $total_main_withdrawn = $stmt_main_withdrawn->fetchColumn();
 
@@ -96,10 +103,14 @@ $stmt_commission_earned->execute([$userId]);
 $total_commission_earned = $stmt_commission_earned->fetchColumn();
 
 // Comissão Sacada (transferência para saldo principal + saque para PIX)
+// Agora lida com o tipo de transação antigo ('WITHDRAWAL') e o novo ('COMMISSION_WITHDRAWAL_PIX')
 $total_commission_withdrawn_total = 0;
-$stmt_commission_withdrawn_total = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN type = 'COMMISSION_TO_MAIN_TRANSFER' THEN amount WHEN type = 'COMMISSION_WITHDRAWAL_PIX' THEN ABS(amount) WHEN type = 'WITHDRAWAL' AND description LIKE 'SolicitaþÒo de Saque - Saldo de ComissÒo%' THEN ABS(amount) ELSE 0 END), 0) FROM transactions WHERE user_id = ? AND status IN ('COMPLETED', 'APPROVED')");
+$stmt_commission_withdrawn_total = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN type = 'COMMISSION_TO_MAIN_TRANSFER' THEN amount WHEN type = 'WITHDRAWAL' AND description LIKE 'SolicitaþÒo de Saque - Saldo de ComissÒo%' THEN ABS(amount) WHEN type = 'COMMISSION_WITHDRAWAL_PIX' THEN ABS(amount) ELSE 0 END), 0) FROM transactions WHERE user_id = ? AND status IN ('COMPLETED', 'APPROVED')");
 $stmt_commission_withdrawn_total->execute([$userId]);
 $total_commission_withdrawn_total = $stmt_commission_withdrawn_total->fetchColumn();
+
+// Ganhos Cashback (assumindo que o cashback não tem uma tabela dedicada)
+$total_cashback_earnings = (float)($user['cashback_earnings'] ?? 0);
 
 // =========================================================
 // ✅ FIM DOS CÁLCULOS AJUSTADOS
@@ -198,8 +209,8 @@ if (!empty($deposits_filter['condition'])) {
     $deposits_count_query_base .= " AND {$deposits_filter['condition']}";
     $deposits_params = array_merge($deposits_params, $deposits_filter['params']);
 }
-$deposits_query_base .= " AND amount > 0 AND status = 'APPROVED'";
-$deposits_count_query_base .= " AND amount > 0 AND status = 'APPROVED'";
+$deposits_query_base .= " AND type = 'deposit' AND status = 'APPROVED'";
+$deposits_count_query_base .= " AND type = 'deposit' AND status = 'APPROVED'";
 
 $deposits_count_stmt = $pdo->prepare($deposits_count_query_base);
 $deposits_count_stmt->execute($deposits_params);
@@ -248,6 +259,8 @@ if (!empty($commissions_filter['condition'])) {
     $commissions_count_query_base .= " AND {$commissions_filter['condition']}";
     $commissions_params = array_merge($commissions_params, $commissions_filter['params']);
 }
+$commissions_query_base .= " AND type = 'deposit_commission'";
+$commissions_count_query_base .= " AND type = 'deposit_commission'";
 
 $commissions_count_stmt = $pdo->prepare($commissions_count_query_base);
 $commissions_count_stmt->execute($commissions_params);
