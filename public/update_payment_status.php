@@ -22,7 +22,9 @@ global $pdo;
 
 // Pega os dados brutos da requisição
 $raw_input = file_get_contents('php://input');
-// ### DEBUG CRUCIAL: Adiciona um log para vermos exatamente o que está chegando ###
+
+// ### DEBUG: Adiciona um log para vermos exatamente o que está chegando ###
+// Comente ou remova esta linha após a correção em produção
 error_log("RAW INPUT BODY em update_payment_status.php: " . $raw_input);
 
 $input = json_decode($raw_input, true);
@@ -37,8 +39,7 @@ if (!is_numeric($method_id)) {
 }
 
 // ### CORREÇÃO DEFINITIVA: Bloco de "Limpeza" e Conversão Forçada ###
-// Em vez de apenas validar, vamos converter qualquer valor recebido para um booleano seguro.
-// Isso protege contra valores inesperados como "", null, 0, etc.
+// Converte o valor recebido para um booleano seguro.
 $is_active_bool = false; // Começa como falso por segurança
 if ($is_active_raw === true || $is_active_raw === 1 || $is_active_raw === '1' || strtolower((string)$is_active_raw) === 'true') {
     $is_active_bool = true;
