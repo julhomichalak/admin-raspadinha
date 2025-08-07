@@ -8,8 +8,8 @@ session_start();
 header('Content-Type: application/json; charset=utf-8');
 
 // Usa os includes do seu padrão de admin
-require_once __DIR__ . '/../../includes/auth_check.php';
-require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../includes/auth_check.php';
+require_once __DIR__ . '/../config/database.php';
 
 // Garante que a requisição seja POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
