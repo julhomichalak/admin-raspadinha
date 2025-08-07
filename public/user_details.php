@@ -408,6 +408,7 @@ if (isset($_GET['status'])) {
             border: 1px solid var(--border-color);
             margin-bottom: 2rem;
         }
+        /* Estilo existente para o título da seção de afiliados */
         .affiliate-section h3 {
             color: var(--text-primary);
             font-size: 1.3rem;
@@ -416,10 +417,12 @@ if (isset($_GET['status'])) {
             padding-bottom: 0.8rem;
             margin-top: 0;
             margin-bottom: 1.5rem;
+
+            /* Propriedades para centralizar e adicionar espaçamento */
             display: flex;
             align-items: center;
-            gap: 0.5rem;
-            justify-content: space-between;
+            justify-content: center; /* Centraliza horizontalmente */
+            gap: 1rem; /* Adiciona espaçamento entre os itens */
         }
         .affiliate-section h3 span {
             color: var(--accent-green);
