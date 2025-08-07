@@ -433,6 +433,33 @@ if (isset($_GET['status'])) {
             color: var(--text-secondary);
             padding: 2rem 0;
         }
+        .affiliate-section table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: center; /* Centraliza todo o texto da tabela */
+            font-size: 0.9rem;
+        }
+        .affiliate-section th, .affiliate-section td {
+            padding: 12px 15px; /* Adiciona um bom espaçamento interno */
+            border-bottom: 1px solid var(--border-color);
+        }
+        .affiliate-section thead tr {
+            background-color: var(--bg-dark);
+        }
+        .affiliate-section th {
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            font-size: 0.8rem;
+        }
+        .affiliate-section tbody tr:last-child td {
+            border-bottom: none;
+        }
+        .affiliate-section .no-data {
+            text-align: center;
+            color: var(--text-secondary);
+            padding: 2rem 0;
+        }
 
         /* Formulários de Edição */
         .edit-form-grid {
