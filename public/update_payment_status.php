@@ -1,42 +1,57 @@
 <?php
-// public/admin/actions/update_payment_status.php
-// Script para ativar/desativar métodos de pagamento, no padrão do seu admin.
+// api/admin/update_payment_status.php
+// Versão final que retorna JSON e NÃO redireciona.
 
-require_once __DIR__ . '/../includes/auth_check.php';
-require_once __DIR__ . '/../config/database.php';
+declare(strict_types=1);
 
+// Inicia a sessão e define o cabeçalho para a resposta JSON
+session_start();
+header('Content-Type: application/json; charset=utf-8');
+
+// 1. Verificação de permissão de administrador
+// Como o painel de admin é separado, verificamos apenas a flag de admin.
+if (!isset($_SESSION['is_admin']) || $_SESSION['is_admin'] !== true) {
+    http_response_code(403); // Forbidden
+    echo json_encode(['ok' => false, 'error' => 'Acesso negado. Apenas administradores.']);
+    exit;
+}
+
+// 2. Garante que o método da requisição seja POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header("Location: ../index.php?page=dashboard");
-    exit();
+    http_response_code(405); // Method Not Allowed
+    echo json_encode(['ok' => false, 'error' => 'Método não permitido.']);
+    exit;
 }
 
-global $pdo;
+// 3. Inclui o banco de dados (usando o seu padrão db.php)
+require_once __DIR__ . '/../../db.php';
 
-// Pega os dados enviados pelo formulário via $_POST
-$method_id = filter_input(INPUT_POST, 'method_id', FILTER_VALIDATE_INT);
-$is_active_str = $_POST['is_active'] ?? null; // Virá como 'true' ou 'false'
-$redirect_to = $_POST['redirect_to'] ?? '../index.php?page=dashboard';
+// 4. Pega e valida os dados de entrada
+$input = json_decode(file_get_contents('php://input'), true);
+$method_id = $input['method_id'] ?? null;
+$is_active = $input['is_active'] ?? null;
 
-// Validação dos dados
-if (!$method_id || !in_array($is_active_str, ['true', 'false'])) {
-    header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Dados inválidos fornecidos."));
-    exit();
+if (!is_numeric($method_id) || !is_bool($is_active)) {
+    http_response_code(400); // Bad Request
+    echo json_encode(['ok' => false, 'error' => 'Dados inválidos ou ausentes.']);
+    exit;
 }
-
-// Converte a string 'true'/'false' para um booleano (1/0) para o banco de dados
-$is_active_bool = ($is_active_str === 'true');
 
 try {
+    $pdo = db();
+
+    // 5. Atualiza o banco de dados
     $stmt = $pdo->prepare("UPDATE payment_methods SET is_active = ? WHERE id = ?");
-    $stmt->execute([$is_active_bool, $method_id]);
+    $stmt->execute([$is_active, (int)$method_id]);
 
-    // Redireciona com mensagem de sucesso
-    header("Location: " . $redirect_to . "&status=success&message=" . urlencode("Status do método de pagamento atualizado."));
-    exit();
-
-} catch (PDOException $e) {
+    // 6. Retorna uma resposta de sucesso ou aviso em JSON
+    if ($stmt->rowCount() > 0) {
+        echo json_encode(['ok' => true, 'message' => 'Status atualizado com sucesso.']);
+    } else {
+        echo json_encode(['ok' => true, 'message' => 'Nenhuma alteração necessária (o status já era o mesmo).']);
+    }
+} catch (Exception $e) {
     error_log("Erro em update_payment_status.php: " . $e->getMessage());
-    // Redireciona com mensagem de erro
-    header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Erro de banco de dados ao atualizar."));
-    exit();
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'error' => 'Erro interno do servidor.']);
 }
