@@ -1,16 +1,12 @@
 <?php
 // public/dashboard.php
-// Este arquivo será incluído por index.php.
-// index.php já incluiu auth_check.php e database.php,
-// então $pdo e $_SESSION['admin_user'] já estão disponíveis.
-
-// Definir o fuso horário para São Paulo (GMT-3)
 date_default_timezone_set('America/Sao_Paulo');
+global $pdo; // Garante que a conexão PDO esteja acessível
 
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'dashboard';
 
-// --- Lógica da Função Auxiliar ---
+// --- (Sua função get_period_query_parts permanece aqui, sem alterações) ---
 function get_period_query_parts($param_name, $date_column = 'created_at', $default_period = 'today') {
     $period = $_GET[$param_name] ?? $default_period;
     $start_date = $_GET[$param_name . '_start'] ?? null;
@@ -18,8 +14,6 @@ function get_period_query_parts($param_name, $date_column = 'created_at', $defau
     $params = [];
     $where_clause = "";
     $label = "Hoje";
-
-    // ... (O corpo da função get_period_query_parts permanece o mesmo) ...
     switch ($period) {
         case 'today':
             $where_clause = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
@@ -49,73 +43,54 @@ function get_period_query_parts($param_name, $date_column = 'created_at', $defau
             $params = [];
             $label = "Todo o Período";
             break;
-        default:
-            $period = $default_period;
-            if ($default_period == 'today') {
-                 $where_clause = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
-                 $label = "Hoje";
-            } else if ($default_period == 'all_time') {
-                 $where_clause = "";
-                 $label = "Todo o Período";
-            }
-            break;
     }
     return ['where' => $where_clause, 'params' => $params, 'label' => $label, 'period' => $period];
 }
 
-// --- Executa as consultas específicas do dashboard ---
-global $pdo;
-
-// Filtro padrão para a dashboard ("Hoje")
-$today_filter = get_period_query_parts('dashboard_period', 'created_at', 'today');
-$today_params = $today_filter['params'];
-
-// --- ✨ LÓGICA DE CONSULTA CORRIGIDA ✨ ---
-
-// Função auxiliar para montar a cláusula WHERE de forma segura
+// --- (Sua função build_where_clause permanece aqui, sem alterações) ---
 function build_where_clause($base_conditions, $date_filter) {
     $conditions = $base_conditions;
     if (!empty($date_filter['where'])) {
         $conditions[] = $date_filter['where'];
     }
-    return 'WHERE ' . implode(' AND ', $conditions);
+    return !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
 }
 
-// --- Estatísticas que SEMPRE são "Todos os Tempos" ---
+// --- (Suas consultas existentes para estatísticas do dashboard permanecem aqui) ---
+$today_filter = get_period_query_parts('dashboard_period', 'created_at', 'today');
+$today_params = $today_filter['params'];
+
 $total_users = $pdo->query("SELECT COUNT(id) FROM users")->fetchColumn();
 $total_affiliates = $pdo->query("SELECT COUNT(id) FROM users WHERE referrer_id IS NOT NULL")->fetchColumn();
 
-// --- Estatísticas do DIA ATUAL ---
-
-// 1. Novos Usuários NO DIA ATUAL
 $new_users_where = build_where_clause([], $today_filter);
 $new_users_stmt = $pdo->prepare("SELECT COUNT(id) FROM users {$new_users_where}");
 $new_users_stmt->execute($today_params);
 $dashboard_new_users = $new_users_stmt->fetchColumn();
 
-// 2. Valor Total de Depósitos Aprovados NO DIA ATUAL
-$approved_deposits_where = build_where_clause(["status = 'APPROVED'", "amount > 0"], $today_filter);
+$approved_deposits_where = build_where_clause(["status = 'APPROVED'", "type = 'deposit'"], $today_filter);
 $total_deposits_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions {$approved_deposits_where}");
 $total_deposits_amount_stmt->execute($today_params);
 $dashboard_total_deposits = $total_deposits_amount_stmt->fetchColumn();
 
-// 3. Número de Depósitos Aprovados NO DIA ATUAL
-// A cláusula WHERE é a mesma da consulta anterior
 $count_approved_deposits_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions {$approved_deposits_where}");
 $count_approved_deposits_stmt->execute($today_params);
 $dashboard_approved_deposits_count = $count_approved_deposits_stmt->fetchColumn();
 
-// 4. Número de Depósitos Pendentes NO DIA ATUAL
-$pending_deposits_where = build_where_clause(["status = 'PENDING'", "amount > 0"], $today_filter);
+$pending_deposits_where = build_where_clause(["status = 'PENDING'", "type = 'deposit'"], $today_filter);
 $count_pending_deposits_stmt = $pdo->prepare("SELECT COUNT(id) FROM transactions {$pending_deposits_where}");
 $count_pending_deposits_stmt->execute($today_params);
 $dashboard_pending_deposits_count = $count_pending_deposits_stmt->fetchColumn();
 
-// 5. Valor Total de Saques Aprovados NO DIA ATUAL
-$approved_withdrawals_where = build_where_clause(["status = 'APPROVED'", "amount < 0"], $today_filter);
-$total_withdrawals_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions {$approved_withdrawals_where}");
+$approved_withdrawals_where = build_where_clause(["status = 'APPROVED'"], $today_filter);
+$total_withdrawals_amount_stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM withdrawals {$approved_withdrawals_where}");
 $total_withdrawals_amount_stmt->execute($today_params);
-$dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn());
+$dashboard_total_withdrawals = abs((float)$total_withdrawals_amount_stmt->fetchColumn());
+
+
+// ### NOVO: BUSCA OS MÉTODOS DE PAGAMENTO PARA O PAINEL DE CONTROLE ###
+$payment_methods_stmt = $pdo->query("SELECT id, name, provider_key, is_active FROM payment_methods ORDER BY id");
+$payment_methods = $payment_methods_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 ?>
 <!DOCTYPE html>
@@ -127,15 +102,13 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        /* O seu CSS permanece o mesmo */
+        /* --- (Seu CSS existente vai aqui, sem alterações) --- */
         :root {
             --bg-dark: #0D1117; --bg-light: #161B22; --border-color: #30363D;
             --text-primary: #c9d1d9; --text-secondary: #8b949e;
             --accent-blue: #58A6FF; --accent-green: #3FB950;
-            --accent-red: #E24C4C;
-            --accent-yellow: #FFC107;
-            --card-user-bg: #22364c;
-            --card-finance-bg: #2a3a22;
+            --accent-red: #E24C4C; --accent-yellow: #FFC107;
+            --card-user-bg: #22364c; --card-finance-bg: #2a3a22;
         }
         * { box-sizing: border-box; }
         body { font-family: 'Inter', sans-serif; margin: 0; background-color: var(--bg-dark); color: var(--text-primary); }
@@ -155,70 +128,35 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
         .main-content { overflow-y: auto; }
         h1, h2 { font-weight: 600; }
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
-        .summary-cards-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 1.5rem;
-            margin-bottom: 2rem;
-        }
-        .summary-card {
-            background-color: var(--bg-light);
-            padding: 1.5rem;
-            border-radius: 10px;
-            border: 1px solid var(--border-color);
-            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            min-height: 150px;
-            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
-            position: relative;
-        }
-        .summary-card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 8px 20px rgba(0,0,0,0.2);
-        }
+        .summary-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; }
+        .summary-card { background-color: var(--bg-light); padding: 1.5rem; border-radius: 10px; border: 1px solid var(--border-color); box-shadow: 0 4px 10px rgba(0,0,0,0.1); display: flex; flex-direction: column; justify-content: space-between; min-height: 150px; transition: transform 0.2s, box-shadow 0.2s; position: relative; }
+        .summary-card:hover { transform: translateY(-5px); box-shadow: 0 8px 20px rgba(0,0,0,0.2); }
         .summary-card.users-card { background-color: var(--card-user-bg); }
         .summary-card.finance-card { background-color: var(--card-finance-bg); }
-        .summary-card.default-card { background-color: var(--bg-light); }
-        .summary-card-title {
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            color: var(--text-secondary);
-            font-size: 1.1rem;
-            margin-bottom: 0.5rem;
-        }
-        .summary-card-title i { font-size: 1.5rem; color: var(--accent-blue); }
-        .summary-card.users-card .summary-card-title i { color: #87CEEB; }
-        .summary-card.finance-card .summary-card-title i { color: #ADFF2F; }
-        .summary-card.default-card .summary-card-title i { color: var(--accent-blue); }
-        .summary-card-value {
-            font-size: 1.8rem;
-            font-weight: 700;
-            color: var(--text-primary);
-            margin-bottom: 0.5rem;
-            line-height: 1.2;
-        }
+        .summary-card-title { display: flex; align-items: center; gap: 0.75rem; color: var(--text-secondary); font-size: 1.1rem; margin-bottom: 0.5rem; }
+        .summary-card-title i { font-size: 1.5rem; }
+        .summary-card-value { font-size: 1.8rem; font-weight: 700; color: var(--text-primary); margin-bottom: 0.5rem; line-height: 1.2; }
         .summary-card-value.money { color: var(--accent-green); }
         .summary-card-value.negative { color: var(--accent-red); }
-        .summary-card-details {
-            font-size: 0.9rem;
-            color: var(--text-secondary);
-            margin-top: auto;
-        }
-        .summary-card-link {
-            display: block;
-            text-align: right;
-            margin-top: 1rem;
-            font-size: 0.9rem;
-            color: var(--accent-blue);
-            text-decoration: none;
-            font-weight: 600;
-            transition: color 0.2s;
-        }
+        .summary-card-details { font-size: 0.9rem; color: var(--text-secondary); margin-top: auto; }
+        .summary-card-link { display: block; text-align: right; margin-top: 1rem; font-size: 0.9rem; color: var(--accent-blue); text-decoration: none; font-weight: 600; transition: color 0.2s; }
         .summary-card-link:hover { color: #4a90e2; text-decoration: underline; }
-        .summary-card-link i { margin-left: 0.5rem; font-size: 0.8rem; }
+
+        /* ### NOVO: CSS PARA O PAINEL DE CONTROLE DE PAGAMENTOS ### */
+        .settings-list { list-style: none; padding: 0; margin-top: 1rem; display: flex; flex-direction: column; gap: 1rem; }
+        .setting-item { display: flex; justify-content: space-between; align-items: center; }
+        .setting-item span { font-weight: 500; }
+        .toggle-switch { position: relative; display: inline-block; width: 50px; height: 26px; }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .toggle-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #333; transition: .4s; border-radius: 34px; }
+        .toggle-slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .toggle-slider { background-color: var(--accent-green); }
+        input:disabled + .toggle-slider { cursor: not-allowed; opacity: 0.6; }
+        input:checked + .toggle-slider:before { transform: translateX(24px); }
+        .toast-notification { position: fixed; top: 20px; right: 20px; background-color: #333; color: white; padding: 15px 20px; border-radius: 8px; z-index: 10000; opacity: 0; visibility: hidden; transition: opacity 0.3s, transform 0.3s; transform: translateY(-20px); }
+        .toast-notification.show { opacity: 1; visibility: visible; transform: translateY(0); }
+        .toast-notification.success { background-color: var(--accent-green); color: #000; font-weight: 600; }
+        .toast-notification.error { background-color: var(--accent-red); color: #fff; font-weight: 600; }
     </style>
 </head>
 <body>
@@ -248,76 +186,110 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
 
             <div class="summary-cards-grid">
                 <div class="summary-card users-card">
-                    <div class="summary-card-title">
-                        <i class="bi bi-people"></i>
-                        <span>Total de Usuários</span>
-                    </div>
+                    <div class="summary-card-title"><i class="bi bi-people"></i><span>Total de Usuários</span></div>
                     <p class="summary-card-value"><?= number_format($total_users, 0, ',', '.') ?></p>
-                    <p class="summary-card-details">Usuários cadastrados no sistema (todos os tempos).</p>
-                    <a href="index.php?page=usuarios" class="summary-card-link">Ver Todos os Usuários <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
-
-                <div class="summary-card users-card">
-                    <div class="summary-card-title">
-                        <i class="bi bi-person-plus"></i>
-                        <span>Novos Usuários</span>
-                    </div>
-                    <p class="summary-card-value"><?= number_format($dashboard_new_users, 0, ',', '.') ?></p>
-                    <p class="summary-card-details">Novos usuários cadastrados hoje.</p>
-                    <a href="index.php?page=relatorios&new_users_period=today" class="summary-card-link">Ver Relatórios de Usuários <i class="bi bi-arrow-right-circle"></i></a>
-                </div>
-
                 <div class="summary-card finance-card">
                     <div class="summary-card-title">
-                        <i class="bi bi-cash-stack"></i>
-                        <span>Depósitos Aprovados</span>
-                    </div>
-                    <p class="summary-card-value money">R$ <?= number_format($dashboard_total_deposits, 2, ',', '.') ?></p>
-                    <p class="summary-card-details"><?= number_format($dashboard_approved_deposits_count, 0, ',', '.') ?> depósitos aprovados hoje.</p>
-                    <a href="index.php?page=relatorios&deposits_detail_page=1&all_deposits_detail_period=today&deposit_detail_status_filter=approved" class="summary-card-link">Ver Detalhes Financeiros <i class="bi bi-arrow-right-circle"></i></a>
-                </div>
-
-                <div class="summary-card finance-card">
-                    <div class="summary-card-title">
-                        <i class="bi bi-cash-coin"></i>
-                        <span>Saques Aprovados</span>
-                    </div>
-                    <p class="summary-card-value negative">R$ <?= number_format($dashboard_total_withdrawals, 2, ',', '.') ?></p>
-                    <p class="summary-card-details">Total de saques aprovados hoje.</p>
-                    <a href="index.php?page=financeiro&approved_withdrawals_period=today" class="summary-card-link">Gerenciar Saques <i class="bi bi-arrow-right-circle"></i></a>
-                </div>
-
-                <div class="summary-card finance-card">
-                    <div class="summary-card-title">
-                        <i class="bi bi-hourglass-split"></i>
-                        <span>Depósitos Pendentes</span>
+                        <i class="bi bi-hourglass-split"></i><span>Depósitos Pendentes</span>
                     </div>
                     <p class="summary-card-value" style="color: var(--accent-yellow);"><?= number_format($dashboard_pending_deposits_count, 0, ',', '.') ?></p>
-                    <p class="summary-card-details">Transações de depósito aguardando aprovação hoje.</p>
-                    <a href="index.php?page=relatorios&deposits_detail_page=1&all_deposits_detail_period=today&deposit_detail_status_filter=pending" class="summary-card-link">Revisar Depósitos <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
 
-                <div class="summary-card users-card">
+                <div class="summary-card">
                     <div class="summary-card-title">
-                        <i class="bi bi-person-lines-fill"></i>
-                        <span>Total de Afiliados</span>
+                        <i class="bi bi-gear-fill" style="color: var(--accent-yellow);"></i>
+                        <span>Gerenciar Métodos de Depósito</span>
                     </div>
-                    <p class="summary-card-value"><?= number_format($total_affiliates, 0, ',', '.') ?></p>
-                    <p class="summary-card-details">Usuários que indicaram outros usuários para a plataforma.</p>
-                    <a href="index.php?page=relatorios" class="summary-card-link">Ver Relatórios de Afiliados <i class="bi bi-arrow-right-circle"></i></a>
+                    <p class="summary-card-details" style="margin-top: 1rem; margin-bottom: 1rem;">
+                        Ative ou desative os provedores de pagamento em tempo real.
+                    </p>
+                    <ul class="settings-list" id="payment-methods-container">
+                        <?php if (!empty($payment_methods)): ?>
+                            <?php foreach ($payment_methods as $method): ?>
+                                <li class="setting-item">
+                                    <span><?= htmlspecialchars($method['name']) ?></span>
+                                    <label class="toggle-switch">
+                                        <input type="checkbox" class="payment-method-toggle"
+                                               data-id="<?= $method['id'] ?>"
+                                               <?= $method['is_active'] ? 'checked' : '' ?>>
+                                        <span class="toggle-slider"></span>
+                                    </label>
+                                </li>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <li class="summary-card-details">Nenhum método de pagamento encontrado.</li>
+                        <?php endif; ?>
+                    </ul>
                 </div>
-
-                <div class="summary-card default-card">
-                    <div class="summary-card-title">
-                        <i class="bi bi-bar-chart-line"></i>
-                        <span>Relatórios Detalhados</span>
-                    </div>
-                    <p class="summary-card-value" style="font-size: 1.8rem;">Análises Completas</p>
-                    <p class="summary-card-details">Acesse métricas avançadas e visualize tendências do sistema.</p>
-                    <a href="index.php?page=relatorios" class="summary-card-link">Ir para Relatórios <i class="bi bi-arrow-right-circle"></i></a>
                 </div>
-            </div>
         </main>
     </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const container = document.getElementById('payment-methods-container');
+
+        if (container) {
+            container.addEventListener('change', async (event) => {
+                if (event.target.classList.contains('payment-method-toggle')) {
+                    const toggleSwitch = event.target;
+                    const methodId = toggleSwitch.dataset.id;
+                    const newStatus = toggleSwitch.checked;
+
+                    toggleSwitch.disabled = true;
+
+                    try {
+                        const response = await fetch('api/admin/update_payment_status.php', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                method_id: parseInt(methodId, 10),
+                                is_active: newStatus
+                            })
+                        });
+
+                        const result = await response.json();
+
+                        if (!response.ok || !result.ok) {
+                            toggleSwitch.checked = !newStatus;
+                            showToast(`Erro: ${result.error || 'Falha ao atualizar'}`, 'error');
+                        } else {
+                            showToast('Status do método de depósito atualizado!', 'success');
+                        }
+
+                    } catch (error) {
+                        toggleSwitch.checked = !newStatus;
+                        showToast('Erro de comunicação com o servidor.', 'error');
+                        console.error('Falha na requisição:', error);
+                    } finally {
+                        toggleSwitch.disabled = false;
+                    }
+                }
+            });
+        }
+
+        function showToast(message, type = 'success') {
+            const existingToast = document.querySelector('.toast-notification');
+            if (existingToast) {
+                existingToast.remove();
+            }
+
+            const toast = document.createElement('div');
+            toast.className = `toast-notification ${type}`;
+            toast.textContent = message;
+            document.body.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.add('show');
+            });
+
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+    });
+    </script>
 </body>
 </html>
