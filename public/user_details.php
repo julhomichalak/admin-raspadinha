@@ -78,13 +78,14 @@ $affiliates_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM users WHERE referr
 $affiliates_count_stmt->execute([$userId]);
 $affiliates_count = $affiliates_count_stmt->fetchColumn();
 
-// NOVO: Busca o total de saques aprovados
+// NOVO: Busca o total de saques aprovados na tabela withdrawals
 $total_withdrawn_approved = 0;
 $stmt_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM withdrawals WHERE user_id = ? AND status = 'approved'");
 $stmt_withdrawn->execute([$userId]);
 $total_withdrawn_approved = $stmt_withdrawn->fetchColumn();
 
-// NOVO: Busca o total de comissões sacadas (considerando a transferência para o saldo principal como saque)
+// NOVO: Busca o total de comissões sacadas
+// A lógica é somar as transações de comissão que foram transferidas para o saldo principal
 $total_commission_withdrawn_approved = 0;
 $stmt_commission_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM commission_transactions WHERE user_id = ? AND type = 'commission_to_main_transfer' AND status = 'COMPLETED'");
 $stmt_commission_withdrawn->execute([$userId]);
@@ -270,7 +271,8 @@ if (isset($_GET['status'])) {
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    <script src="https://cdn.jsdelivr.net/npm/vanilla-masker@1.2.0/lib/vanilla-masker.min.js"></script> <style>
+    <script src="https://cdn.jsdelivr.net/npm/vanilla-masker@1.2.0/lib/vanilla-masker.min.js"></script>
+    <style>
         /* Variáveis CSS globais (copiadas das outras páginas) */
         :root {
             --bg-dark: #0D1117; --bg-light: #161B22; --border-color: #30363D;
@@ -404,7 +406,7 @@ if (isset($_GET['status'])) {
             padding: 1.5rem;
             border-radius: 10px;
             border: 1px solid var(--border-color);
-            margin-bottom: 2rem; /* Espaço após o card */
+            margin-bottom: 2rem;
         }
         .affiliate-section h3 {
             color: var(--text-primary);
@@ -419,7 +421,7 @@ if (isset($_GET['status'])) {
             gap: 0.5rem;
             justify-content: space-between;
         }
-        .affiliate-section .affiliate-count {
+        .affiliate-section h3 span {
             color: var(--accent-green);
             font-weight: bold;
         }
@@ -549,7 +551,6 @@ if (isset($_GET['status'])) {
             background-color: #359f44;
             transform: translateY(-1px);
         }
-
 
         /* Seções de Histórico (Últimos Depósitos, Jogadas, Comissões) */
         .history-section {
@@ -773,6 +774,57 @@ if (isset($_GET['status'])) {
             background-color: var(--delete-btn-hover);
             transform: translateY(-1px);
         }
+
+        /* Novas regras de estilo para os cards mais modernos */
+        .card-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .card-modern {
+            background-color: var(--bg-light);
+            padding: 1.5rem;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            flex: 1 1 300px; /* Para cards de gerenciamento */
+        }
+        .card-modern h3 {
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.8rem;
+            margin-top: 0;
+            margin-bottom: 1.5rem;
+        }
+
+        .form-modern-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        .form-modern-group input {
+            padding: 10px;
+            background-color: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            color: var(--text-primary);
+            font-size: 1rem;
+        }
+
+        .form-modern-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 1rem;
+        }
+        .form-modern-actions button {
+            padding: 10px 18px;
+            border-radius: 6px;
+            font-weight: 600;
+            border: none;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+        }
     </style>
 </head>
 <body>
@@ -873,50 +925,68 @@ if (isset($_GET['status'])) {
                     <div class="details-item commission-withdrawn"><strong>Comissão Sacada:</strong> <span>R$ <?= number_format($total_commission_withdrawn_approved, 2, ',', '.') ?></span></div>
                     <div class="details-item"><strong>Taxa Comissão:</strong> <span><?= htmlspecialchars($user['commission_rate'] * 100) ?>%</span></div>
                 </div>
+            </div>
 
-                <h3><i class="bi bi-gear-fill"></i> Gerenciamento de Saldo e Acesso</h3>
-                <form method="POST" action="user_details.php?id=<?= $userId ?>" class="form-inline">
-                    <label for="saldo_masked"><i class="bi bi-currency-dollar"></i> Saldo Principal:</label>
-                    <input type="text" name="saldo_masked" id="saldo_masked" value="R$ <?= number_format($user['saldo'], 2, ',', '.') ?>">
-                    <button type="submit" name="update_balance"><i class="bi bi-save"></i> Atualizar Saldo</button>
-                </form>
+            <div class="card-group">
+                <div class="card-modern">
+                    <h3><i class="bi bi-gear-fill"></i> Gerenciar Saldo Principal</h3>
+                    <form method="POST" action="user_details.php?id=<?= $userId ?>">
+                        <div class="form-modern-group">
+                            <label for="saldo_masked">Novo Saldo:</label>
+                            <input type="text" name="saldo_masked" id="saldo_masked" value="R$ <?= number_format($user['saldo'], 2, ',', '.') ?>">
+                        </div>
+                        <div class="form-modern-actions">
+                            <button type="submit" name="update_balance" class="btn-primary"><i class="bi bi-save"></i> Atualizar Saldo</button>
+                        </div>
+                    </form>
+                </div>
 
-                <form method="POST" action="user_details.php?id=<?= $userId ?>" class="form-inline" style="margin-top: 1rem;">
-                    <label for="commission_amount_masked"><i class="bi bi-piggy-bank"></i> Adicionar Comissão:</label>
-                    <input type="text" name="commission_amount_masked" id="commission_amount_masked" value="R$ 0,00">
-                    <button type="submit" name="add_commission_balance"><i class="bi bi-plus-circle"></i> Adicionar</button>
-                </form>
+                <div class="card-modern">
+                    <h3><i class="bi bi-piggy-bank"></i> Adicionar Saldo de Comissão</h3>
+                    <form method="POST" action="user_details.php?id=<?= $userId ?>">
+                        <div class="form-modern-group">
+                            <label for="commission_amount_masked">Valor para Adicionar:</label>
+                            <input type="text" name="commission_amount_masked" id="commission_amount_masked" value="R$ 0,00">
+                        </div>
+                        <div class="form-modern-actions">
+                            <button type="submit" name="add_commission_balance" class="btn-primary"><i class="bi bi-plus-circle"></i> Adicionar</button>
+                        </div>
+                    </form>
+                </div>
 
-                <div class="user-management-actions">
-                    <button type="button" class="action-button <?= $user['is_blocked'] ? 'unblock-user-btn' : 'block-user-btn' ?>"
-                            data-user-id="<?= htmlspecialchars($userId) ?>"
-                            data-user-name="<?= htmlspecialchars($user['name']) ?>"
-                            data-current-status="<?= htmlspecialchars($user['is_blocked'] ? 'true' : 'false') ?>"
-                            data-action-type="toggle_block">
-                        <i class="bi <?= $user['is_blocked'] ? 'bi-unlock-fill' : 'bi-lock-fill' ?>"></i>
-                        <?= $user['is_blocked'] ? 'Desbloquear Acesso' : 'Bloquear Acesso' ?>
-                    </button>
-                    <button type="button" class="action-button delete-user-btn"
-                            data-user-id="<?= htmlspecialchars($userId) ?>"
-                            data-user-name="<?= htmlspecialchars($user['name']) ?>"
-                            data-action-type="delete_user">
-                        <i class="bi bi-person-x-fill"></i> Excluir Usuário
-                    </button>
+                <div class="card-modern" style="flex-basis: 100%;">
+                    <h3><i class="bi bi-person-x"></i> Ações Administrativas</h3>
+                    <div class="user-management-actions">
+                        <button type="button" class="action-button <?= $user['is_blocked'] ? 'unblock-user-btn' : 'block-user-btn' ?>"
+                                data-user-id="<?= htmlspecialchars($userId) ?>"
+                                data-user-name="<?= htmlspecialchars($user['name']) ?>"
+                                data-current-status="<?= htmlspecialchars($user['is_blocked'] ? 'true' : 'false') ?>"
+                                data-action-type="toggle_block">
+                            <i class="bi <?= $user['is_blocked'] ? 'bi-unlock-fill' : 'bi-lock-fill' ?>"></i>
+                            <?= $user['is_blocked'] ? 'Desbloquear Acesso' : 'Bloquear Acesso' ?>
+                        </button>
+                        <button type="button" class="action-button delete-user-btn"
+                                data-user-id="<?= htmlspecialchars($userId) ?>"
+                                data-user-name="<?= htmlspecialchars($user['name']) ?>"
+                                data-action-type="delete_user">
+                            <i class="bi bi-person-x-fill"></i> Excluir Usuário
+                        </button>
+                    </div>
                 </div>
             </div>
 
             <div class="affiliate-section">
-                <h3><i class="bi bi-people-fill"></i> Afiliados Diretos (<?= $affiliates_count ?>)</h3>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Nome</th>
-                            <th>Email</th>
-                            <th>Data de Cadastro</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (!empty($affiliates_list)): ?>
+                <h3><i class="bi bi-people-fill"></i> Afiliados Diretos <span class="affiliate-count">(<?= $affiliates_count ?>)</span></h3>
+                <?php if (!empty($affiliates_list)): ?>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Nome</th>
+                                <th>Email</th>
+                                <th>Data de Cadastro</th>
+                            </tr>
+                        </thead>
+                        <tbody>
                             <?php foreach ($affiliates_list as $affiliate): ?>
                                 <tr>
                                     <td><?= htmlspecialchars($affiliate['name']) ?></td>
@@ -924,11 +994,11 @@ if (isset($_GET['status'])) {
                                     <td><?= date('d/m/Y H:i', strtotime($affiliate['created_at'])) ?></td>
                                 </tr>
                             <?php endforeach; ?>
-                        <?php else: ?>
-                            <tr class="no-data-row"><td colspan="3">Este usuário não possui afiliados diretos.</td></tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
+                        </tbody>
+                    </table>
+                <?php else: ?>
+                    <p class="no-data">Este usuário não possui afiliados diretos.</p>
+                <?php endif; ?>
             </div>
 
             <div class="history-section">
