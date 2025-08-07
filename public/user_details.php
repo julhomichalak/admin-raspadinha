@@ -91,6 +91,32 @@ $stmt_commission_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM
 $stmt_commission_withdrawn->execute([$userId]);
 $total_commission_withdrawn_approved = $stmt_commission_withdrawn->fetchColumn();
 
+// =========================================================
+// ✅ NOVO: CÁLCULOS AJUSTADOS CONFORME A REQUISIÇÃO
+// =========================================================
+
+// Total Sacado (do saldo principal)
+$total_main_withdrawn = 0;
+$stmt_main_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(ABS(amount)), 0) FROM transactions WHERE user_id = ? AND type = 'WITHDRAWAL' AND status = 'APPROVED'");
+$stmt_main_withdrawn->execute([$userId]);
+$total_main_withdrawn = $stmt_main_withdrawn->fetchColumn();
+
+// Comissão Ganhada
+$total_commission_earned = 0;
+$stmt_commission_earned = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM commission_transactions WHERE user_id = ? AND type = 'deposit_commission' AND status = 'completed'");
+$stmt_commission_earned->execute([$userId]);
+$total_commission_earned = $stmt_commission_earned->fetchColumn();
+
+// Comissão Sacada (transferência para saldo principal + saque para PIX)
+$total_commission_withdrawn_total = 0;
+$stmt_commission_withdrawn_total = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN type = 'COMMISSION_TO_MAIN_TRANSFER' THEN amount WHEN type = 'COMMISSION_WITHDRAWAL_PIX' THEN ABS(amount) ELSE 0 END), 0) FROM transactions WHERE user_id = ? AND type IN ('COMMISSION_TO_MAIN_TRANSFER', 'COMMISSION_WITHDRAWAL_PIX') AND status IN ('COMPLETED', 'APPROVED')");
+$stmt_commission_withdrawn_total->execute([$userId]);
+$total_commission_withdrawn_total = $stmt_commission_withdrawn_total->fetchColumn();
+
+// =========================================================
+// ✅ FIM DOS CÁLCULOS AJUSTADOS
+// =========================================================
+
 // NOVO: Busca a lista de afiliados diretos
 $affiliates_list = [];
 $affiliates_list_stmt = $pdo->prepare("SELECT name, email, created_at FROM users WHERE referrer_id = ? ORDER BY created_at DESC");
