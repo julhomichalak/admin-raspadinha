@@ -10,7 +10,6 @@ date_default_timezone_set('America/Sao_Paulo');
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'usuarios'; // Define a página atual para o menu de navegação lateral (para destacar 'Usuários')
 
-
 $userId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
 if (!$userId) {
@@ -20,18 +19,32 @@ if (!$userId) {
 
 // Lógica para atualizar o saldo (manter separada por ser uma ação mais direta)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_balance'])) {
-    // É crucial limpar a máscara antes de validar e salvar o saldo
-    // Troca 'R$', '.' por vazio e ',' por '.' para conversão float
-    $raw_saldo = str_replace(['R$', '.', ','], ['', '', '.'], $_POST['saldo_masked']); // Use $_POST['saldo_masked']
+    $raw_saldo = str_replace(['R$', '.', ','], ['', '', '.'], $_POST['saldo_masked']);
     $newBalance = filter_var($raw_saldo, FILTER_VALIDATE_FLOAT);
 
     if ($newBalance !== false && $newBalance >= 0) {
         $updateStmt = $pdo->prepare("UPDATE users SET saldo = ?, updated_at = NOW() WHERE id = ?");
         $updateStmt->execute([$newBalance, $userId]);
-        header("Location: user_details.php?id=$userId&status=success&message=" . urlencode("Saldo atualizado com sucesso."));
+        header("Location: user_details.php?id=$userId&status=success&message=" . urlencode("Saldo principal atualizado com sucesso."));
         exit;
     } else {
         header("Location: user_details.php?id=$userId&status=error&message=" . urlencode("Erro ao atualizar saldo: valor inválido."));
+        exit;
+    }
+}
+
+// NOVA LÓGICA: Adicionar saldo de comissão
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_commission_balance'])) {
+    $raw_commission_amount = str_replace(['R$', '.', ','], ['', '', '.'], $_POST['commission_amount_masked']);
+    $commissionAmount = filter_var($raw_commission_amount, FILTER_VALIDATE_FLOAT);
+
+    if ($commissionAmount !== false && $commissionAmount > 0) {
+        $updateStmt = $pdo->prepare("UPDATE users SET commission_balance = commission_balance + ?, updated_at = NOW() WHERE id = ?");
+        $updateStmt->execute([$commissionAmount, $userId]);
+        header("Location: user_details.php?id=$userId&status=success&message=" . urlencode("Saldo de comissão adicionado com sucesso."));
+        exit;
+    } else {
+        header("Location: user_details.php?id=$userId&status=error&message=" . urlencode("Erro ao adicionar saldo de comissão: valor inválido."));
         exit;
     }
 }
@@ -65,6 +78,24 @@ $affiliates_count_stmt = $pdo->prepare("SELECT COUNT(id) FROM users WHERE referr
 $affiliates_count_stmt->execute([$userId]);
 $affiliates_count = $affiliates_count_stmt->fetchColumn();
 
+// NOVO: Busca o total de saques aprovados
+$total_withdrawn_approved = 0;
+$stmt_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM withdrawals WHERE user_id = ? AND status = 'approved'");
+$stmt_withdrawn->execute([$userId]);
+$total_withdrawn_approved = $stmt_withdrawn->fetchColumn();
+
+// NOVO: Busca o total de comissões sacadas
+$total_commission_withdrawn_approved = 0;
+$stmt_commission_withdrawn = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM commission_transactions WHERE user_id = ? AND type = 'commission_to_main_transfer' AND status = 'COMPLETED'");
+$stmt_commission_withdrawn->execute([$userId]);
+$total_commission_withdrawn_approved = $stmt_commission_withdrawn->fetchColumn();
+
+// NOVO: Busca a lista de afiliados diretos
+$affiliates_list = [];
+$affiliates_list_stmt = $pdo->prepare("SELECT name, email, created_at FROM users WHERE referrer_id = ? ORDER BY created_at DESC");
+$affiliates_list_stmt->execute([$userId]);
+$affiliates_list = $affiliates_list_stmt->fetchAll(PDO::FETCH_ASSOC);
+
 
 // Busca todos os níveis de referência para o dropdown (se existir a tabela referral_levels)
 try {
@@ -74,7 +105,6 @@ try {
     $referral_levels = []; // Fallback se a tabela não existir ou houver erro
     error_log("Erro ao buscar referral_levels: " . $e->getMessage());
 }
-
 
 // --- Funções Auxiliares para Filtros de Período ---
 function get_period_query_parts($param_name, $default_period = 'all_time', $date_column = 'created_at') {
@@ -366,6 +396,7 @@ if (isset($_GET['status'])) {
         .details-item.balance span { color: var(--accent-green); }
         .details-item.commission span { color: var(--accent-blue); }
         .details-item.total-withdrawn span { color: var(--accent-red); }
+        .details-item.commission-withdrawn span { color: var(--accent-red); }
 
         /* NOVO Card de Afiliados - Estilo */
         .affiliate-card {
@@ -467,6 +498,20 @@ if (isset($_GET['status'])) {
             background-color: #4a90e2;
             transform: translateY(-1px);
         }
+        .form-inline {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-bottom: 1.5rem;
+        }
+        .form-inline label {
+            white-space: nowrap;
+        }
+        .form-inline input {
+            max-width: 250px;
+        }
+
 
         /* Contêiner de botões de gerenciamento de usuário */
         .user-management-actions {
@@ -1078,188 +1123,194 @@ if (isset($_GET['status'])) {
     </div>
 
     <div id="confirmationModal" class="confirmation-modal">
-        <div class="modal-content">
-            <h3><i class="bi bi-exclamation-triangle-fill"></i> Confirmação de Ação</h3>
-            <p id="modalMessage"></p>
-            <div class="modal-buttons">
-                <button type="button" class="modal-button cancel" id="cancelAction">Cancelar</button>
-                <button type="button" class="modal-button confirm" id="confirmAction">Confirmar</button>
-            </div>
-        </div>
-    </div>
+        <div class="modal-content">
+            <h3><i class="bi bi-exclamation-triangle-fill"></i> Confirmação de Ação</h3>
+            <p id="modalMessage"></p>
+            <div class="modal-buttons">
+                <button type="button" class="modal-button cancel" id="cancelAction">Cancelar</button>
+                <button type="button" class="modal-button confirm" id="confirmAction">Confirmar</button>
+            </div>
+        </div>
+    </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/vanilla-masker@1.2.0/lib/vanilla-masker.min.js"></script>
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            // Inicializar a máscara de BRL no campo de saldo
-            const saldoInput = document.getElementById('saldo_masked');
-            if (saldoInput) {
-                VMasker(saldoInput).maskMoney({
-                    precision: 2,
-                    separator: ',',
-                    delimiter: '.',
-                    unit: 'R$',
-                    zeroCents: false
-                });
-            }
+    <script src="https://cdn.jsdelivr.net/npm/vanilla-masker@1.2.0/lib/vanilla-masker.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Inicializar a máscara de BRL no campo de saldo
+            const saldoInput = document.getElementById('saldo_masked');
+            const commissionInput = document.getElementById('commission_amount_masked');
 
-            // --- LÓGICA DO CALENDÁRIO (Flatpickr) ---
-            flatpickr(".date-picker-trigger", {
-                mode: 'range',
-                dateFormat: 'Y-m-d',
-                disableMobile: true,
-                onClose: function(selectedDates, dateStr, instance) {
-                    if (selectedDates.length === 2) {
-                        const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
-                        const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
-                        const paramPrefix = instance.element.dataset.paramPrefix;
+            if (saldoInput) {
+                VMasker(saldoInput).maskMoney({
+                    precision: 2,
+                    separator: ',',
+                    delimiter: '.',
+                    unit: 'R$',
+                    zeroCents: false
+                });
+            }
 
-                        const url = new URL(window.location.href);
+            // NOVA MÁSCARA para o campo de comissão
+            if (commissionInput) {
+                 VMasker(commissionInput).maskMoney({
+                    precision: 2,
+                    separator: ',',
+                    delimiter: '.',
+                    unit: 'R$',
+                    zeroCents: false
+                });
+            }
 
-                        url.searchParams.set(paramPrefix, 'custom');
-                        url.searchParams.set(paramPrefix + '_start', startDate);
-                        url.searchParams.set(paramPrefix + '_end', endDate);
+            // --- LÓGICA DO CALENDÁRIO (Flatpickr) ---
+            flatpickr(".date-picker-trigger", {
+                mode: 'range',
+                dateFormat: 'Y-m-d',
+                disableMobile: true,
+                onClose: function(selectedDates, dateStr, instance) {
+                    if (selectedDates.length === 2) {
+                        const startDate = instance.formatDate(selectedDates[0], "Y-m-d");
+                        const endDate = instance.formatDate(selectedDates[1], "Y-m-d");
+                        const paramPrefix = instance.element.dataset.paramPrefix;
 
-                        // Reseta a paginação ao aplicar um filtro de data
-                        url.searchParams.set(paramPrefix.replace('_period', '_page'), 1);
+                        const url = new URL(window.location.href);
 
-                        url.searchParams.set('id', <?= json_encode($userId) ?>);
+                        url.searchParams.set(paramPrefix, 'custom');
+                        url.searchParams.set(paramPrefix + '_start', startDate);
+                        url.searchParams.set(paramPrefix + '_end', endDate);
 
-                        window.location.href = url.toString();
-                    }
-                }
-            });
+                        // Reseta a paginação ao aplicar um filtro de data
+                        url.searchParams.set(paramPrefix.replace('_period', '_page'), 1);
 
-            // --- LÓGICA PARA LINKS DE FILTRO (Hoje/Semana/Mês/Todo Período) ---
-            // NENHUM JAVASCRIPT AQUI.
-            // O PHP gera a URL completa nos 'href' dos links.
-            // O navegador seguirá esses links diretamente e o PHP no próximo carregamento
-            // definirá a classe 'active' e filtrará os dados.
-            // Isso também impede o scroll para o topo desnecessário.
+                        url.searchParams.set('id', <?= json_encode($userId) ?>);
+
+                        window.location.href = url.toString();
+                    }
+                }
+            });
 
 
-            // --- LÓGICA DO MODAL DE CONFIRMAÇÃO PARA AÇÕES DE USUÁRIO ---
-            const confirmationModal = document.getElementById('confirmationModal');
-            const modalMessage = document.getElementById('modalMessage');
-            const confirmActionBtn = document.getElementById('confirmAction');
-            const cancelActionBtn = document.getElementById('cancelAction');
+            // --- LÓGICA DO MODAL DE CONFIRMAÇÃO PARA AÇÕES DE USUÁRIO ---
+            const confirmationModal = document.getElementById('confirmationModal');
+            const modalMessage = document.getElementById('modalMessage');
+            const confirmActionBtn = document.getElementById('confirmAction');
+            const cancelActionBtn = document.getElementById('cancelAction');
 
-            let actionToExecute = null;
+            let actionToExecute = null;
 
-            function showConfirmationModal(message, onConfirmCallback) {
-                modalMessage.innerHTML = message;
-                confirmationModal.classList.add('show');
-                actionToExecute = onConfirmCallback;
-            }
+            function showConfirmationModal(message, onConfirmCallback) {
+                modalMessage.innerHTML = message;
+                confirmationModal.classList.add('show');
+                actionToExecute = onConfirmCallback;
+            }
 
-            function hideConfirmationModal() {
-                confirmationModal.classList.remove('show');
-                actionToExecute = null;
-            }
+            function hideConfirmationModal() {
+                confirmationModal.classList.remove('show');
+                actionToExecute = null;
+            }
 
-            confirmActionBtn.addEventListener('click', function() {
-                if (actionToExecute) {
-                    actionToExecute();
-                }
-                hideConfirmationModal();
-            });
+            confirmActionBtn.addEventListener('click', function() {
+                if (actionToExecute) {
+                    actionToExecute();
+                }
+                hideConfirmationModal();
+            });
 
-            cancelActionBtn.addEventListener('click', hideConfirmationModal);
+            cancelActionBtn.addEventListener('click', hideConfirmationModal);
 
-            confirmationModal.addEventListener('click', function(event) {
-                if (event.target === confirmationModal) {
-                    hideConfirmationModal();
-                }
-            });
+            confirmationModal.addEventListener('click', function(event) {
+                if (event.target === confirmationModal) {
+                    hideConfirmationModal();
+                }
+            });
 
-            // --- Ativar botões de gerenciamento de usuário com o novo modal ---
+            // --- Ativar botões de gerenciamento de usuário com o novo modal ---
 
-            // Botão de Excluir Usuário
-            const deleteUserBtn = document.querySelector('.delete-user-btn');
-            if (deleteUserBtn) {
-                deleteUserBtn.addEventListener('click', function() {
-                    const userId = this.dataset.userId;
-                    const userName = this.dataset.userName;
-                    const actionType = this.dataset.actionType;
+            // Botão de Excluir Usuário
+            const deleteUserBtn = document.querySelector('.delete-user-btn');
+            if (deleteUserBtn) {
+                deleteUserBtn.addEventListener('click', function() {
+                    const userId = this.dataset.userId;
+                    const userName = this.dataset.userName;
+                    const actionType = this.dataset.actionType;
 
-                    const message = `Tem certeza que deseja **EXCLUIR PERMANENTEMENTE** o usuário **${userName}** e todos os seus dados?` +
-                                    `<br><br>**ESTA AÇÃO É IRREVERSÍVEL!** Todos os depósitos, jogadas e comissões associadas serão deletados.`;
+                    const message = `Tem certeza que deseja **EXCLUIR PERMANENTEMENTE** o usuário **${userName}** e todos os seus dados?` +
+                                     `<br><br>**ESTA AÇÃO É IRREVERSÍVEL!** Todos os depósitos, jogadas e comissões associadas serão deletados.`;
 
-                    showConfirmationModal(message, function() {
-                        const form = document.createElement('form');
-                        form.method = 'POST';
-                        form.action = '/manage_user.php';
+                    showConfirmationModal(message, function() {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = '/manage_user.php';
 
-                        const actionInput = document.createElement('input');
-                        actionInput.type = 'hidden';
-                        actionInput.name = 'action';
-                        actionInput.value = actionType;
-                        form.appendChild(actionInput);
+                        const actionInput = document.createElement('input');
+                        actionInput.type = 'hidden';
+                        actionInput.name = 'action';
+                        actionInput.value = actionType;
+                        form.appendChild(actionInput);
 
-                        const userIdInput = document.createElement('input');
-                        userIdInput.type = 'hidden';
-                        userIdInput.name = 'user_id';
-                        userIdInput.value = userId;
-                        form.appendChild(userIdInput);
+                        const userIdInput = document.createElement('input');
+                        userIdInput.type = 'hidden';
+                        userIdInput.name = 'user_id';
+                        userIdInput.value = userId;
+                        form.appendChild(userIdInput);
 
-                        const redirectToInput = document.createElement('input');
-                        redirectToInput.type = 'hidden';
-                        redirectToInput.name = 'redirect_to';
-                        redirectToInput.value = 'index.php?page=usuarios';
-                        form.appendChild(redirectToInput);
+                        const redirectToInput = document.createElement('input');
+                        redirectToInput.type = 'hidden';
+                        redirectToInput.name = 'redirect_to';
+                        redirectToInput.value = 'index.php?page=usuarios';
+                        form.appendChild(redirectToInput);
 
-                        document.body.appendChild(form);
-                        form.submit();
-                    });
-                });
-            }
+                        document.body.appendChild(form);
+                        form.submit();
+                    });
+                });
+            }
 
-            // Botão de Bloquear/Desbloquear Acesso
-            const toggleBlockBtn = document.querySelector('.block-user-btn, .unblock-user-btn');
-            if (toggleBlockBtn) {
-                toggleBlockBtn.addEventListener('click', function() {
-                    const userId = this.dataset.userId;
-                    const userName = this.dataset.userName;
-                    const currentStatus = this.dataset.currentStatus === 'true';
-                    const actionText = currentStatus ? 'DESBLOQUEAR' : 'BLOQUEAR';
-                    const message = `Tem certeza que deseja **${actionText}** o acesso do usuário **${userName}** ao sistema?` +
-                                    `<br><br>Ele(a) ${currentStatus ? 'poderá fazer login novamente.' : 'NÃO poderá mais fazer login.'}`;
+            // Botão de Bloquear/Desbloquear Acesso
+            const toggleBlockBtn = document.querySelector('.block-user-btn, .unblock-user-btn');
+            if (toggleBlockBtn) {
+                toggleBlockBtn.addEventListener('click', function() {
+                    const userId = this.dataset.userId;
+                    const userName = this.dataset.userName;
+                    const currentStatus = this.dataset.currentStatus === 'true';
+                    const actionText = currentStatus ? 'DESBLOQUEAR' : 'BLOQUEAR';
+                    const message = `Tem certeza que deseja **${actionText}** o acesso do usuário **${userName}** ao sistema?` +
+                                     `<br><br>Ele(a) ${currentStatus ? 'poderá fazer login novamente.' : 'NÃO poderá mais fazer login.'}`;
 
-                    showConfirmationModal(message, function() {
-                        const form = document.createElement('form');
-                        form.method = 'POST';
-                        form.action = '/manage_user.php';
+                    showConfirmationModal(message, function() {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = '/manage_user.php';
 
-                        const actionInput = document.createElement('input');
-                        actionInput.type = 'hidden';
-                        actionInput.name = 'action';
-                        actionInput.value = 'toggle_block_user';
-                        form.appendChild(actionInput);
+                        const actionInput = document.createElement('input');
+                        actionInput.type = 'hidden';
+                        actionInput.name = 'action';
+                        actionInput.value = 'toggle_block_user';
+                        form.appendChild(actionInput);
 
-                        const userIdInput = document.createElement('input');
-                        userIdInput.type = 'hidden';
-                        userIdInput.name = 'user_id';
-                        userIdInput.value = userId;
-                        form.appendChild(userIdInput);
+                        const userIdInput = document.createElement('input');
+                        userIdInput.type = 'hidden';
+                        userIdInput.name = 'user_id';
+                        userIdInput.value = userId;
+                        form.appendChild(userIdInput);
 
-                        const currentStatusInput = document.createElement('input');
-                        currentStatusInput.type = 'hidden';
-                        currentStatusInput.name = 'current_status';
-                        currentStatusInput.value = currentStatus ? 'true' : 'false';
-                        form.appendChild(currentStatusInput);
+                        const currentStatusInput = document.createElement('input');
+                        currentStatusInput.type = 'hidden';
+                        currentStatusInput.name = 'current_status';
+                        currentStatusInput.value = currentStatus ? 'true' : 'false';
+                        form.appendChild(currentStatusInput);
 
-                        const redirectToInput = document.createElement('input');
-                        redirectToInput.type = 'hidden';
-                        redirectToInput.name = 'redirect_to';
-                        redirectToInput.value = window.location.href;
-                        form.appendChild(redirectToInput);
+                        const redirectToInput = document.createElement('input');
+                        redirectToInput.type = 'hidden';
+                        redirectToInput.name = 'redirect_to';
+                        redirectToInput.value = window.location.href;
+                        form.appendChild(redirectToInput);
 
-                        document.body.appendChild(form);
-                        form.submit();
-                    });
-                });
-            }
-        });
-    </script>
+                        document.body.appendChild(form);
+                        form.submit();
+                    });
+                });
+            }
+        });
+    </script>
 </body>
 </html>
