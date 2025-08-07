@@ -89,44 +89,29 @@ try {
         if ($xp !== false && $xp >= 0) {
             $update_fields[] = 'xp = ?';
             $update_values[] = $xp;
-
-            // Lógica para determinar o novo nível baseado no XP, se aplicável
-            // (Se o XP determina o nível automaticamente e não o admin manualmente)
-            // Se o nível for SEMPRE definido pelo admin, esta parte pode ser removida
-            /*
-            $stmt_level_by_xp = $pdo->prepare("SELECT id, commission_rate FROM referral_levels WHERE min_xp <= ? ORDER BY min_xp DESC LIMIT 1");
-            $stmt_level_by_xp->execute([$xp]);
-            if ($new_level_data_from_xp = $stmt_level_by_xp->fetch(PDO::FETCH_ASSOC)) {
-                $new_level_id = $new_level_data_from_xp['id'];
-                $new_commission_rate = $new_level_data_from_xp['commission_rate'];
-            }
-            */
         } else {
             header("Location: " . $redirect_to . "&status=error&message=" . urlencode("XP inválido: deve ser um número inteiro não negativo."));
             exit();
         }
     }
 
-    // --- Nível (level_id) ---
+    // --- Nível (level_id) e Taxa de Comissão (commission_rate) ---
     if (isset($_POST['level_id'])) {
         $potential_new_level_id = filter_input(INPUT_POST, 'level_id', FILTER_VALIDATE_INT);
         if ($potential_new_level_id !== false && $potential_new_level_id > 0) {
-            // Buscamos a taxa de comissão para o novo nível selecionado
             $stmt_commission_rate = $pdo->prepare("SELECT commission_rate FROM referral_levels WHERE id = ?");
             $stmt_commission_rate->execute([$potential_new_level_id]);
             $fetched_commission_rate = $stmt_commission_rate->fetchColumn();
 
-            if ($fetched_commission_rate !== false) { // Se o nível existe e a taxa foi encontrada
-                $new_level_id = $potential_new_level_id; // Confirma que o novo nível é válido
-                $new_commission_rate = $fetched_commission_rate; // Atribui a taxa encontrada
+            if ($fetched_commission_rate !== false) {
+                $new_level_id = $potential_new_level_id;
+                $new_commission_rate = $fetched_commission_rate;
 
                 $update_fields[] = 'level_id = ?';
                 $update_values[] = $new_level_id;
 
-                // Se a comissão é atrelada ao nível e o nível foi alterado:
                 $update_fields[] = 'commission_rate = ?';
                 $update_values[] = $new_commission_rate;
-
             } else {
                 header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Nível selecionado não encontrado na base de dados."));
                 exit();
@@ -137,20 +122,26 @@ try {
         }
     }
 
-    // Se o XP foi atualizado, mas o nível não foi alterado manualmente,
-    // e se a comissão_rate precisa ser atualizada APENAS se o nível mudar (e o nível é guiado pelo XP),
-    // esta lógica precisaria ser refinada.
-    // Pelo que entendi, a commission_rate é sempre ligada ao level_id que o admin *define*.
-    // Portanto, o bloco acima 'if (isset($_POST['level_id']))' já lida com isso.
+    // --- Saldo de Comissão (NOVA LÓGICA) ---
+    if (isset($_POST['commission_balance'])) {
+        $raw_commission_balance = str_replace(['R$', '.', ','], ['', '', '.'], $_POST['commission_balance']);
+        $newCommissionBalance = filter_var($raw_commission_balance, FILTER_VALIDATE_FLOAT);
 
+        if ($newCommissionBalance !== false && $newCommissionBalance >= 0) {
+            $update_fields[] = 'commission_balance = ?';
+            $update_values[] = $newCommissionBalance;
+        } else {
+            header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Saldo de comissão inválido."));
+            exit();
+        }
+    }
 
     if (empty($update_fields)) {
         header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Nenhum campo para atualizar."));
         exit();
     }
 
-    $update_fields[] = 'updated_at = NOW()'; // Atualiza o timestamp
-
+    $update_fields[] = 'updated_at = NOW()';
     $sql = "UPDATE users SET " . implode(', ', $update_fields) . " WHERE id = ?";
     $update_values[] = $user_id;
 
@@ -161,8 +152,6 @@ try {
     exit();
 
 } catch (PDOException $e) {
-    // Para erros que não foram pegos pela verificação prévia (ex: alguma outra restrição UNIQUE)
-    // ou erros de DB genéricos.
     $error_message = "Erro no banco de dados: " . $e->getMessage();
     error_log("Erro ao atualizar perfil do usuário: " . $e->getMessage());
     header("Location: " . $redirect_to . "&status=error&message=" . urlencode($error_message));
