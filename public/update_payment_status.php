@@ -1,8 +1,8 @@
 <?php
 // api/admin/update_payment_status.php
 // Endpoint exclusivo para administradores atualizarem o status de um método de pagamento.
-
-declare(strict_types=1);
+require_once __DIR__ . '/../includes/auth_check.php';
+require_once __DIR__ . '/../config/database.php';
 
 header('Content-Type: application/json; charset=utf-8');
 session_start();
@@ -22,8 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-require_once __DIR__ . '/../includes/auth_check.php';
-require_once __DIR__ . '/../config/database.php';
+
 
 // 4. Pega os dados enviados no corpo da requisição
 $input = json_decode(file_get_contents('php://input'), true);
