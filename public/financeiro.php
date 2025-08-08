@@ -73,13 +73,15 @@ try {
                 $data['selected_user_name'] = $user_name_stmt->fetchColumn();
 
                 $user_transactions_stmt = $pdo->prepare("
-                    SELECT
-                        t.id, t.amount, t.status, t.created_at,
+                    SELECT t.id, t.amount, t.status, t.created_at,
                         t.provider, t.provider_transaction_id, t.description, t.type
                     FROM transactions t
-                    WHERE t.user_id = ? AND t.amount > 0 AND (t.type = 'DEPOSIT' OR t.type IS NULL)
+                    WHERE t.user_id = ?
+                    AND t.amount > 0
+                    AND (UPPER(t.type) = 'DEPOSIT' OR t.type IS NULL)
                     ORDER BY t.created_at DESC
                 ");
+
                 $user_transactions_stmt->execute([$user_id_selected]);
                 $data['user_deposits'] = $user_transactions_stmt->fetchAll(PDO::FETCH_ASSOC);
             } else {
