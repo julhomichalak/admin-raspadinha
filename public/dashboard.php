@@ -363,6 +363,100 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
             margin-left: 0.5rem;
             font-size: 0.8rem;
         }
+        /* ---------------------------------------------------- */
+        /* RESPONSIVIDADE */
+        /* ---------------------------------------------------- */
+
+        /* Para telas pequenas (mobile, até 768px) */
+        @media (max-width: 768px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr; /* Coloca a sidebar e o conteúdo em uma única coluna */
+                gap: 1rem; /* Reduz o espaçamento geral */
+                padding: 1rem; /* Diminui o padding da página */
+            }
+
+            .sidebar {
+                padding: 1rem; /* Diminui o padding da barra lateral */
+            }
+
+            .admin-profile {
+                padding-bottom: 1rem; /* Diminui o espaçamento na parte inferior do perfil */
+            }
+
+            .sidebar-nav {
+                margin: 1rem 0; /* Ajusta o espaçamento da navegação */
+            }
+
+            .sidebar-nav a {
+                padding: 0.65rem 0.8rem; /* Reduz o padding dos itens da navegação */
+                font-size: 0.9rem; /* Diminui a fonte */
+            }
+
+            .logout-btn a {
+                font-size: 0.9rem; /* Diminui a fonte do botão de logout */
+            }
+
+            .main-content {
+                order: 1; /* Garante que o conteúdo principal apareça primeiro, se necessário */
+            }
+
+            .sidebar {
+                order: 2; /* Move a sidebar para baixo em telas menores */
+            }
+
+            h1 {
+                font-size: 1.5rem; /* Ajusta o tamanho do título principal */
+            }
+
+            .page-header {
+                margin-bottom: 1rem; /* Reduz o espaçamento inferior do cabeçalho */
+            }
+
+            .summary-cards-grid {
+                grid-template-columns: 1fr; /* Coloca os cards em uma única coluna */
+                gap: 1rem; /* Reduz o espaçamento entre os cards */
+            }
+
+            .summary-card-value {
+                font-size: 1.5rem; /* Ajusta o tamanho da fonte do valor */
+            }
+        }
+
+        /* Para telas muito pequenas (smartphones, até 480px) */
+        @media (max-width: 480px) {
+            .dashboard-grid {
+                padding: 0.5rem;
+                gap: 0.5rem;
+            }
+
+            .sidebar {
+                padding: 0.75rem;
+            }
+
+            .admin-profile h3 {
+                font-size: 1.2rem;
+            }
+
+            .admin-profile p {
+                font-size: 0.8rem;
+            }
+
+            .summary-card {
+                padding: 1rem;
+            }
+
+            .summary-card-title {
+                font-size: 1rem;
+            }
+
+            .summary-card-value {
+                font-size: 1.4rem;
+            }
+
+            .summary-card-details {
+                font-size: 0.8rem;
+            }
+        }
     </style>
 </head>
 
