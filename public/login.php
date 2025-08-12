@@ -249,6 +249,64 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             transform: translateY(0);
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
         }
+        @media (max-width: 500px) {
+        .login-container {
+            padding: 2rem 1.5rem; /* Reduz o padding para telas menores */
+            max-width: 90%; /* Ocupa 90% da largura da tela */
+            border-radius: 10px; /* Arredondamento sutil */
+        }
+
+        .login-container h2 {
+            font-size: 2rem; /* Diminui o tamanho do título */
+            margin-bottom: 2rem; /* Ajusta o espaçamento */
+        }
+        .login-container h2 .bi {
+            font-size: 2rem; /* Diminui o ícone */
+        }
+
+        .form-group {
+            margin-bottom: 1.5rem; /* Reduz o espaçamento entre os campos */
+        }
+
+        .form-group input {
+            padding: 12px 15px; /* Reduz o padding do input */
+            padding-left: 45px; /* Ajusta o espaço do ícone */
+            font-size: 1rem; /* Diminui o tamanho da fonte */
+        }
+
+        .form-group .bi {
+            font-size: 1.2rem; /* Diminui o tamanho do ícone */
+            left: 15px;
+            transform: translateY(calc(-50% + 5px)); /* Reajusta a posição do ícone */
+        }
+
+        p.error {
+            padding: 1rem; /* Reduz o padding da mensagem de erro */
+            font-size: 0.9rem; /* Diminui o tamanho da fonte */
+        }
+        p.error .bi {
+            font-size: 1.2rem;
+        }
+
+        button[type="submit"] {
+            padding: 15px; /* Reduz o padding do botão */
+            font-size: 1.1rem; /* Diminui o tamanho da fonte do botão */
+        }
+    }
+
+    @media (max-width: 380px) {
+        .login-container {
+            padding: 1.5rem 1rem; /* Padding mínimo para telas muito pequenas */
+        }
+
+        .login-container h2 {
+            font-size: 1.8rem;
+        }
+
+        button[type="submit"] {
+            font-size: 1rem;
+        }
+    }
     </style>
 </head>
 <body>
