@@ -24,7 +24,7 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
     <title>Admin Dashboard - Usuários</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    
+
     <style>
         /* Estilos base (mantidos para consistência se não houver um common.css) */
         :root {
@@ -126,7 +126,7 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
             border-color: var(--accent-blue); /* Borda azul no hover */
             box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2); /* Sombra mais pronunciada */
         }
-        
+
         .user-card-content { /* Novo wrapper para o conteúdo principal */
             display: flex;
             align-items: center;
@@ -165,7 +165,7 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
             display: none; /* Esconde estes elementos do layout principal do card */
             /* Se precisar que apareçam em algum contexto, remova este 'display: none;' */
         }
-        
+
         /* Placeholder para mensagem de nenhum usuário encontrado */
         .no-users-found {
             text-align: center;
@@ -179,6 +179,72 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
             font-size: 3rem;
             margin-bottom: 1rem;
             color: var(--accent-blue);
+        }
+            /* ---------------------------------------------------- */
+        /* RESPONSIVIDADE */
+        /* ---------------------------------------------------- */
+        @media (max-width: 992px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr; /* Muda para uma coluna, empilhando sidebar e main-content */
+                gap: 1.5rem;
+                padding: 1.5rem;
+            }
+            .sidebar {
+                order: 2; /* Move a sidebar para baixo em telas menores */
+            }
+            .main-content {
+                order: 1; /* Garante que o conteúdo principal fique no topo */
+            }
+            .user-cards-grid {
+                grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); /* Ajusta a largura mínima dos cards */
+                gap: 1rem; /* Reduz o espaçamento entre os cards */
+            }
+            .search-container {
+                flex-direction: column; /* Empilha a barra de busca e o botão de adicionar */
+                gap: 0.75rem;
+            }
+            .add-user-btn {
+                width: 100%; /* O botão de adicionar ocupa a largura total */
+                justify-content: center; /* Centraliza o ícone e o texto no botão */
+            }
+        }
+
+        @media (max-width: 768px) {
+            .sidebar-nav a, .logout-btn a {
+                padding: 0.65rem 0.8rem;
+                font-size: 0.9rem;
+            }
+            h1 {
+                font-size: 1.5rem;
+            }
+            .page-header {
+                margin-bottom: 1rem;
+            }
+            .user-card {
+                padding: 1rem;
+            }
+            .user-card-details h3 {
+                font-size: 1rem;
+            }
+            .user-card-details p {
+                font-size: 0.8rem;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .dashboard-grid {
+                padding: 0.5rem;
+                gap: 0.5rem;
+            }
+            .sidebar, .user-card, #search-input, .add-user-btn {
+                padding: 0.75rem;
+            }
+            .admin-profile h3 {
+                font-size: 1.2rem;
+            }
+            .admin-profile p {
+                font-size: 0.8rem;
+            }
         }
     </style>
 </head>
@@ -215,13 +281,13 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
 
             <div class="user-cards-grid" id="user-cards-grid">
                 <?php if (!empty($users)): ?>
-                    <?php foreach ($users as $user): 
+                    <?php foreach ($users as $user):
                         // Formata a data de cadastro para exibição no fuso horário de São Paulo
                         // Garanta que date_default_timezone_set('America/Sao_Paulo'); esteja no topo ou em um arquivo global
                         $registered_date = date('d/m/Y', strtotime($user['created_at'])); // Apenas data, sem hora, como na imagem
                     ?>
-                        <a href="user_details.php?id=<?= $user['id'] ?>" class="user-card" 
-                           data-name="<?= htmlspecialchars(strtolower($user['name'])) ?>" 
+                        <a href="user_details.php?id=<?= $user['id'] ?>" class="user-card"
+                           data-name="<?= htmlspecialchars(strtolower($user['name'])) ?>"
                            data-email="<?= htmlspecialchars(strtolower($user['email'])) ?>">
                             <div class="user-card-content">
                                 <i class="bi bi-person-circle user-icon"></i>
@@ -231,7 +297,7 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
                                 </div>
                             </div>
                             <span class="user-card-date">Membro desde: <?= $registered_date ?></span>
-                            
+
                             </a>
                     <?php endforeach; ?>
                 <?php else: ?>
@@ -249,7 +315,7 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
         document.getElementById('search-input').addEventListener('keyup', function() {
             const filter = this.value.toLowerCase();
             const cards = document.querySelectorAll('.user-card'); // Seleciona todos os cards de usuário
-            
+
             let found = false;
             cards.forEach(card => {
                 const name = card.dataset.name; // Pega o nome do atributo data-name
