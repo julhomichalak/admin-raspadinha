@@ -594,6 +594,139 @@ try {
             background-color: var(--delete-btn-hover);
             transform: translateY(-1px);
         }
+        /* ---------------------------------------------------- */
+        /* RESPONSIVIDADE */
+        /* ---------------------------------------------------- */
+
+        @media (max-width: 992px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+                gap: 1.5rem;
+                padding: 1.5rem;
+            }
+            .sidebar {
+                order: 2;
+            }
+            .main-content {
+                order: 1;
+            }
+            .option-buttons {
+                flex-direction: column; /* Empilha os botões de opção */
+                gap: 1rem;
+            }
+            .option-button {
+                padding: 1rem; /* Reduz o padding dos botões de opção */
+            }
+            .user-list-grid {
+                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+                gap: 1rem;
+            }
+            .transaction-cards-grid {
+                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+                gap: 1rem;
+            }
+            .transaction-card-actions {
+                justify-content: center; /* Centraliza os botões de ação na transação */
+                flex-wrap: wrap;
+            }
+            .delete-all-deposits-btn {
+                width: 100%;
+                justify-content: center;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .dashboard-grid {
+                padding: 1rem;
+            }
+            .sidebar, .option-buttons, .user-list-grid, .transaction-cards-grid {
+                padding: 1rem;
+            }
+            h1, h2 {
+                font-size: 1.5rem;
+            }
+            .page-header {
+                margin-bottom: 1rem;
+            }
+            .transaction-card-header .transaction-id {
+                font-size: 1rem;
+            }
+            .transaction-card-info p, .transaction-card-info strong {
+                font-size: 0.9rem;
+            }
+            .transaction-card-amount {
+                font-size: 1.5rem;
+            }
+            .transaction-card-actions {
+                gap: 0.5rem;
+            }
+            .action-button {
+                font-size: 0.8rem;
+                padding: 6px 10px;
+            }
+            .pagination {
+                flex-wrap: wrap;
+            }
+            .pagination a, .pagination span {
+                font-size: 0.8rem;
+                padding: 6px 10px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .dashboard-grid {
+                padding: 0.5rem;
+                gap: 0.5rem;
+            }
+            .sidebar {
+                padding: 0.75rem;
+            }
+            h1 {
+                font-size: 1.2rem;
+            }
+            .option-button {
+                font-size: 1rem;
+                padding: 0.75rem;
+                gap: 0.5rem;
+            }
+            .option-button .icon {
+                font-size: 2.5rem;
+            }
+            .user-list-grid, .transaction-cards-grid {
+                grid-template-columns: 1fr; /* Empilha os cards em uma única coluna */
+                gap: 0.75rem;
+            }
+            .transaction-card {
+                padding: 1rem;
+            }
+            .transaction-card-header {
+                flex-direction: column; /* Empilha o ícone e o ID da transação */
+                align-items: flex-start;
+                gap: 0.5rem;
+            }
+            .transaction-card-actions {
+                flex-direction: column; /* Empilha os botões de ação */
+                gap: 0.5rem;
+            }
+            .action-button {
+                width: 100%;
+                justify-content: center;
+            }
+            .delete-all-deposits-btn {
+                width: 100%;
+            }
+            .modal-content {
+                width: 95%;
+                padding: 1.5rem;
+            }
+            .modal-buttons {
+                flex-direction: column;
+                gap: 0.75rem;
+            }
+            .modal-button {
+                width: 100%;
+            }
+        }
     </style>
 </head>
 <body>
