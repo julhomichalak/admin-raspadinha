@@ -761,6 +761,143 @@ $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users
         .affiliate-report-card h4 {
             color: var(--text-primary);
         }
+            /* ---------------------------------------------------- */
+    /* RESPONSIVIDADE */
+    /* ---------------------------------------------------- */
+
+    /* Desktop/Tablet (de 1200px para baixo) */
+    @media (max-width: 1200px) {
+        .report-grid-area {
+            grid-template-areas:
+                "total_revenue faturamento_period"
+                "saques_aprovados saques_aprovados"
+                "deposits_details deposits_details"
+                "users_stats users_stats"
+                "affiliate_report affiliate_report"
+                "withdrawals_details withdrawals_details";
+            grid-template-columns: 1fr 1fr;
+        }
+        .report-card-title {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 5px;
+        }
+        .card-filter {
+            flex-wrap: wrap;
+        }
+        .user-stats-card .chart-wrapper {
+             /* Remove o espaço do gráfico para que não empurre os cards para baixo */
+            margin-top: 1rem;
+            padding-top: 1rem;
+        }
+        .user-stats-card-metrics {
+            grid-template-columns: 1fr; /* Em telas menores, as métricas ficam em uma coluna */
+        }
+    }
+
+    /* Tablet (de 992px para baixo) */
+    @media (max-width: 992px) {
+        .dashboard-grid {
+            grid-template-columns: 1fr;
+            gap: 1.5rem;
+            padding: 1.5rem;
+        }
+        .sidebar {
+            order: 2;
+        }
+        .main-content {
+            order: 1;
+        }
+        .report-grid-area {
+            grid-template-areas:
+                "total_revenue"
+                "faturamento_period"
+                "saques_aprovados"
+                "deposits_details"
+                "users_stats"
+                "affiliate_report"
+                "withdrawals_details";
+            grid-template-columns: 1fr;
+        }
+        /* Ajusta o layout da tabela dentro dos cards para evitar quebras */
+        .deposits-detail-table-wrapper, .affiliate-table-wrapper, .withdrawals-detail-table-wrapper {
+            max-height: 200px;
+        }
+    }
+
+    /* Mobile (de 768px para baixo) */
+    @media (max-width: 768px) {
+        .dashboard-grid {
+            padding: 1rem;
+        }
+        .sidebar, .report-card {
+            padding: 1rem;
+        }
+        h1, h2, .report-card-title {
+            font-size: 1.2rem;
+        }
+        .report-card-title {
+            padding-bottom: 0.5rem;
+        }
+        .report-card-value {
+            font-size: 2rem;
+        }
+        .report-card-details {
+            font-size: 0.8rem;
+        }
+        .deposits-detail-table th, .deposits-detail-table td,
+        .affiliate-table th, .affiliate-table td,
+        .withdrawals-detail-table th, .withdrawals-detail-table td {
+            font-size: 0.75rem;
+            padding: 6px 8px;
+        }
+        .status-cell {
+            font-size: 0.7rem;
+        }
+    }
+
+    /* Mobile (de 480px para baixo) */
+    @media (max-width: 480px) {
+        .dashboard-grid {
+            padding: 0.5rem;
+            gap: 0.5rem;
+        }
+        .sidebar, .report-card {
+            padding: 0.75rem;
+        }
+        .report-card-title {
+            font-size: 1rem;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 5px;
+        }
+        .report-card-value {
+            font-size: 1.8rem;
+        }
+        .card-filter, .status-select-filter {
+            flex-wrap: wrap;
+        }
+        .user-stats-metric-item {
+            font-size: 0.9rem;
+            padding: 0.6rem;
+        }
+        .user-stats-metric-item strong {
+            font-size: 0.8rem;
+        }
+        .user-stats-metric-item span {
+            font-size: 1.2rem;
+        }
+        .blocked-modal-content {
+            width: 95%;
+            padding: 1rem;
+        }
+        .blocked-modal-content h3 {
+            font-size: 1.2rem;
+        }
+        .blocked-modal-close {
+            width: 100%;
+        }
+    }
 
     </style>
 </head>
