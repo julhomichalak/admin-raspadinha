@@ -883,6 +883,101 @@ if (isset($_GET['status'])) {
             cursor: pointer;
             transition: background-color 0.2s, transform 0.1s;
         }
+        /* ---------------------------------------------------- */
+        /* RESPONSIVIDADE */
+        /* ---------------------------------------------------- */
+
+        @media (max-width: 992px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+                gap: 1.5rem;
+                padding: 1.5rem;
+            }
+            .sidebar {
+                order: 2;
+            }
+            .main-content {
+                order: 1;
+            }
+            .details-grid {
+                grid-template-columns: 1fr; /* Coloca os cards de detalhes em uma única coluna */
+            }
+            .edit-form-grid {
+                grid-template-columns: 1fr; /* Empilha os campos do formulário */
+            }
+            .form-actions, .user-management-actions {
+                justify-content: center; /* Centraliza os botões */
+            }
+            .form-inline {
+                flex-direction: column; /* Empilha os campos inline */
+                align-items: stretch; /* Estica os itens para ocupar a largura total */
+            }
+            .form-inline input {
+                max-width: 100%; /* Garante que o input ocupe a largura total */
+            }
+            .affiliate-section h3 {
+                flex-direction: column; /* Empilha o título e o valor */
+                text-align: center;
+                gap: 0.5rem;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .dashboard-grid {
+                padding: 1rem;
+            }
+            .sidebar, .history-section, .details-card-section {
+                padding: 1rem;
+            }
+            .history-section table, .affiliate-section table {
+                font-size: 0.85rem;
+            }
+            .history-section th, .history-section td, .affiliate-section th, .affiliate-section td {
+                padding: 8px 10px;
+            }
+            .card-filter {
+                flex-wrap: wrap; /* Permite que os filtros quebrem para a próxima linha */
+            }
+        }
+
+        @media (max-width: 480px) {
+            .dashboard-grid {
+                padding: 0.5rem;
+                gap: 0.5rem;
+            }
+            .sidebar, .history-section, .details-card-section {
+                padding: 0.75rem;
+            }
+            h1, h2, .details-card-section h3, .history-section h3 {
+                font-size: 1.2rem;
+                padding-bottom: 0.5rem;
+                margin-bottom: 1rem;
+            }
+            .admin-profile h3 { font-size: 1.2rem; }
+            .admin-profile p { font-size: 0.8rem; }
+            .details-item, .form-modern-group input { font-size: 0.9rem; }
+            .form-actions button, .user-management-actions button {
+                width: 100%; /* Estica os botões de ação para a largura total */
+                justify-content: center;
+            }
+            .modal-content {
+                width: 95%; /* Ajusta a largura do modal para telas bem pequenas */
+                padding: 1.5rem;
+            }
+            .modal-buttons {
+                flex-direction: column; /* Empilha os botões do modal */
+                gap: 0.75rem;
+            }
+            .modal-button {
+                width: 100%;
+            }
+            .history-section th, .history-section td {
+                /* Esconde algumas colunas da tabela para telas muito pequenas */
+                /* Seções de Histórico (Últimos Depósitos, Jogadas, Comissões) */
+                /* Para telas pequenas, pode ser necessário remover colunas da tabela ou usar tabelas responsivas */
+                /* Por exemplo: esconder a coluna de ID ou data */
+            }
+        }
     </style>
 </head>
 <body>
