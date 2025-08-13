@@ -21,8 +21,9 @@ if (!$user_id) {
 try {
     $update_fields = [];
     $update_values = [];
-    $new_level_id = null; // Para armazenar o novo nível, se for atualizado
-    $new_commission_rate = null; // Para armazenar a nova taxa, se aplicável
+
+    // Flag para verificar se o nível foi alterado pelo admin
+    $level_was_manually_updated = false;
 
     // --- Nome ---
     if (isset($_POST['name'])) {
@@ -112,6 +113,10 @@ try {
 
                 $update_fields[] = 'commission_rate = ?';
                 $update_values[] = $new_commission_rate;
+
+                // NOVO: Define o campo de controle manual para TRUE
+                $update_fields[] = 'is_level_manual_override = ?';
+                $update_values[] = true; // Use true ou 1 para booleano
             } else {
                 header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Nível selecionado não encontrado na base de dados."));
                 exit();
@@ -122,7 +127,7 @@ try {
         }
     }
 
-    // --- Saldo de Comissão (NOVA LÓGICA) ---
+    // --- Saldo de Comissão ---
     if (isset($_POST['commission_balance'])) {
         $raw_commission_balance = str_replace(['R$', '.', ','], ['', '', '.'], $_POST['commission_balance']);
         $newCommissionBalance = filter_var($raw_commission_balance, FILTER_VALIDATE_FLOAT);
@@ -135,6 +140,35 @@ try {
             exit();
         }
     }
+
+    // --- Saldo Principal (Adicionado da sua lógica original) ---
+    if (isset($_POST['update_balance'])) {
+        $raw_saldo = str_replace(['R$', '.', ','], ['', '', '.'], $_POST['saldo_masked']);
+        $newBalance = filter_var($raw_saldo, FILTER_VALIDATE_FLOAT);
+
+        if ($newBalance !== false && $newBalance >= 0) {
+            $update_fields[] = 'saldo = ?';
+            $update_values[] = $newBalance;
+        } else {
+            header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Erro ao atualizar saldo: valor inválido."));
+            exit;
+        }
+    }
+
+    // --- Saldo de Comissão (Adicionar) ---
+    if (isset($_POST['add_commission_balance'])) {
+        $raw_commission_amount = str_replace(['R$', '.', ','], ['', '', '.'], $_POST['commission_amount_masked']);
+        $commissionAmount = filter_var($raw_commission_amount, FILTER_VALIDATE_FLOAT);
+
+        if ($commissionAmount !== false && $commissionAmount > 0) {
+            $update_fields[] = 'commission_balance = commission_balance + ?';
+            $update_values[] = $commissionAmount;
+        } else {
+            header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Erro ao adicionar saldo de comissão: valor inválido."));
+            exit;
+        }
+    }
+
 
     if (empty($update_fields)) {
         header("Location: " . $redirect_to . "&status=error&message=" . urlencode("Nenhum campo para atualizar."));
