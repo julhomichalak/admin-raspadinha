@@ -141,8 +141,9 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
             display: flex;
             flex-direction: column;
             text-align: left;
-            word-wrap: break-word;      /* Para navegadores mais antigos (IE, Chrome 23) */
-            overflow-wrap: break-word;  /* Para navegadores modernos */
+            overflow-x: hidden; /* Adicione esta linha */
+            word-wrap: break-word;
+            overflow-wrap: break-word;
         }
         .user-card-details h3 {
             margin: 0;
