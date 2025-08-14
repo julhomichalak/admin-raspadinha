@@ -1,17 +1,15 @@
 <?php
-// public/contas_demo.php
+// public/contasdemo.php
+// A sessão já deve ter sido iniciada pelo index.php, então o PHP Notice não ocorrerá.
+// O $page já está definido como 'contasdemo' no index.php, então o menu lateral será marcado como ativo.
 
-// 1. Inicia a sessão para poder LER as mensagens de feedback do script de ação
-session_start();
-
-// Define a variável $page para o menu lateral
-$page = 'contas_demo';
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
-// 2. Verifica se há alguma mensagem de feedback na sessão
+// Verifica se há alguma mensagem de feedback na sessão
 $feedback = $_SESSION['form_feedback'] ?? null;
 // Limpa a mensagem da sessão para que ela não seja exibida em recarregamentos futuros
 unset($_SESSION['form_feedback']);
+
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -37,8 +35,6 @@ unset($_SESSION['form_feedback']);
         .dashboard-grid { display: grid; grid-template-columns: 280px 1fr; gap: 2rem; padding: 2rem; min-height: 100vh; }
         .sidebar { background-color: var(--bg-light); border: 1px solid var(--border-color); border-radius: 10px; padding: 1.5rem; display: flex; flex-direction: column; }
         /* Adicione o restante do seu CSS aqui para garantir a formatação completa */
-
-        /* Estilos para o formulário */
         .form-container { background-color: var(--bg-light); padding: 2rem; border-radius: 10px; border: 1px solid var(--border-color); max-width: 600px; }
         .form-group { margin-bottom: 1.5rem; }
         .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-secondary); }
@@ -46,8 +42,6 @@ unset($_SESSION['form_feedback']);
         .form-group input:focus { outline: none; border-color: var(--accent-blue); }
         .submit-btn { width: 100%; padding: 0.8rem; background-color: var(--accent-blue); color: #fff; border: none; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
         .submit-btn:hover { background-color: #4a90e2; }
-
-        /* Estilos para a caixa de feedback */
         .feedback-box { padding: 1rem; margin-bottom: 1.5rem; border-radius: 6px; border: 1px solid transparent; }
         .feedback-box.success { background-color: rgba(63, 185, 80, 0.1); border-color: var(--accent-green); color: var(--accent-green); }
         .feedback-box.error { background-color: rgba(226, 76, 76, 0.1); border-color: var(--accent-red); color: var(--accent-red); }
@@ -57,9 +51,6 @@ unset($_SESSION['form_feedback']);
 </head>
 <body>
     <div class="dashboard-grid">
-
-        <?php include 'sidebar.php'; // Ou o caminho correto para sua sidebar ?>
-
         <main class="main-content">
             <div class="page-header">
                 <h1>Criar Conta de Demonstração</h1>
@@ -67,7 +58,6 @@ unset($_SESSION['form_feedback']);
             </div>
 
             <div class="form-container">
-
                 <?php if ($feedback): ?>
                     <div class="feedback-box <?= htmlspecialchars($feedback['type']) ?>">
                         <strong><?= htmlspecialchars($feedback['message']) ?></strong>
@@ -80,7 +70,7 @@ unset($_SESSION['form_feedback']);
                     </div>
                 <?php endif; ?>
 
-                <form id="demo-account-form" method="POST" action="/create_demo_account.php">
+                <form id="demo-account-form" method="POST" action="create_demo_account.php">
                     <div class="form-group">
                         <label for="name">Nome do Usuário</label>
                         <input type="text" id="name" name="name" required>
@@ -98,6 +88,5 @@ unset($_SESSION['form_feedback']);
             </div>
         </main>
     </div>
-
-    </body>
+</body>
 </html>
