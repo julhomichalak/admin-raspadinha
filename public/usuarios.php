@@ -9,25 +9,43 @@ date_default_timezone_set('America/Sao_Paulo');
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'usuarios'; // Define a página atual para o menu de navegação lateral
 
-// --- Lógica de Paginação ---
-$users_per_page = 30; // Define o número de usuários por página
-$current_page = isset($_GET['p']) && is_numeric($_GET['p']) ? (int)$_GET['p'] : 1; // Pega o número da página na URL, padrão é 1
-$offset = ($current_page - 1) * $users_per_page; // Calcula o ponto de partida da consulta
+// --- Lógica de Busca e Paginação ---
+$search_term = $_GET['q'] ?? ''; // Pega o termo de busca da URL, se existir
 
-// Contar o número total de usuários para a paginação
-$total_users_stmt = $pdo->query("SELECT COUNT(*) FROM users");
-$total_users = $total_users_stmt->fetchColumn();
-$total_pages = ceil($total_users / $users_per_page); // Calcula o número total de páginas
+// A consulta e paginação são condicionais. Se houver um termo de busca, a lógica muda.
+if (!empty($search_term)) {
+    // Se há um termo de busca, ignora a paginação e busca em todo o banco de dados
+    $search_param = '%' . $search_term . '%'; // Adiciona curingas para buscar qualquer ocorrência
+    $sql = "SELECT id, name, email, saldo, created_at FROM users WHERE name LIKE :search OR email LIKE :search ORDER BY created_at DESC";
+    $search_stmt = $pdo->prepare($sql);
+    $search_stmt->bindParam(':search', $search_param, PDO::PARAM_STR);
+    $search_stmt->execute();
+    $users = $search_stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Lógica PHP específica para a página de usuários
-// Ajusta a consulta para usar LIMIT e OFFSET para a paginação
-$recent_users_stmt = $pdo->prepare("SELECT id, name, email, saldo, created_at FROM users ORDER BY created_at DESC LIMIT :limit OFFSET :offset");
-$recent_users_stmt->bindParam(':limit', $users_per_page, PDO::PARAM_INT);
-$recent_users_stmt->bindParam(':offset', $offset, PDO::PARAM_INT);
-$recent_users_stmt->execute();
-$users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
+    // Variáveis de paginação são zeradas ou ajustadas para não serem exibidas
+    $total_users = count($users);
+    $users_per_page = 0; // Desabilita a contagem
+    $total_pages = 0;
+    $current_page = 1;
+} else {
+    // Se não há termo de busca, usa a lógica de paginação normal
+    $users_per_page = 30; // Define o número de usuários por página
+    $current_page = isset($_GET['p']) && is_numeric($_GET['p']) ? (int)$_GET['p'] : 1;
+    $offset = ($current_page - 1) * $users_per_page;
 
-// Determina se há resultados de busca para o JS exibir a mensagem correta.
+    // Contar o número total de usuários para a paginação
+    $total_users_stmt = $pdo->query("SELECT COUNT(*) FROM users");
+    $total_users = $total_users_stmt->fetchColumn();
+    $total_pages = ceil($total_users / $users_per_page);
+
+    // Lógica PHP para buscar os usuários paginados
+    $recent_users_stmt = $pdo->prepare("SELECT id, name, email, saldo, created_at FROM users ORDER BY created_at DESC LIMIT :limit OFFSET :offset");
+    $recent_users_stmt->bindParam(':limit', $users_per_page, PDO::PARAM_INT);
+    $recent_users_stmt->bindParam(':offset', $offset, PDO::PARAM_INT);
+    $recent_users_stmt->execute();
+    $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
 $has_results = !empty($users);
 ?>
 <!DOCTYPE html>
@@ -45,8 +63,8 @@ $has_results = !empty($users);
             --bg-dark: #0D1117; --bg-light: #161B22; --border-color: #30363D;
             --text-primary: #c9d1d9; --text-secondary: #8b949e;
             --accent-blue: #58A6FF; --accent-green: #3FB950;
-            --card-bg: #1e2a3a; /* Novo tom para os cards, similar ao financeiro */
-            --card-border: #30363D; /* Borda mais discreta para os cards de usuário */
+            --card-bg: #1e2a3a;
+            --card-border: #30363D;
         }
         * { box-sizing: border-box; }
         body { font-family: 'Inter', sans-serif; margin: 0; background-color: var(--bg-dark); color: var(--text-primary); }
@@ -73,6 +91,11 @@ $has_results = !empty($users);
             display: flex;
             gap: 1rem;
         }
+        #search-form {
+            display: flex;
+            flex-grow: 1;
+            gap: 1rem;
+        }
         #search-input {
             flex-grow: 1;
             padding: 12px;
@@ -90,6 +113,25 @@ $has_results = !empty($users);
         #search-input:focus {
             border-color: var(--accent-blue);
             box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.2);
+        }
+        .search-btn {
+            padding: 12px 20px;
+            background-color: var(--accent-blue);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: background-color 0.2s, transform 0.1s;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            text-decoration: none;
+        }
+        .search-btn:hover {
+            background-color: #4a90e2;
+            transform: translateY(-1px);
         }
         .add-user-btn {
             padding: 12px 20px;
@@ -252,9 +294,13 @@ $has_results = !empty($users);
                 flex-direction: column;
                 gap: 0.75rem;
             }
-            .add-user-btn {
+            .add-user-btn, .search-btn {
                 width: 100%;
                 justify-content: center;
+            }
+            #search-form {
+                flex-direction: column;
+                gap: 0.75rem;
             }
         }
 
@@ -285,7 +331,7 @@ $has_results = !empty($users);
                 padding: 0.5rem;
                 gap: 0.5rem;
             }
-            .sidebar, .user-card, #search-input, .add-user-btn {
+            .sidebar, .user-card, #search-input, .add-user-btn, .search-btn {
                 padding: 0.75rem;
             }
             .admin-profile h3 {
@@ -326,20 +372,25 @@ $has_results = !empty($users);
             </div>
 
             <div class="search-container">
-                <input type="text" id="search-input" placeholder="Buscar por nome ou email...">
+                <form id="search-form" action="index.php" method="GET">
+                    <input type="hidden" name="page" value="usuarios">
+                    <input type="text" name="q" id="search-input" placeholder="Buscar por nome ou email..." value="<?= htmlspecialchars($search_term) ?>">
+                    <button type="submit" class="search-btn"><i class="bi bi-search"></i> Buscar</button>
+                    <?php if (!empty($search_term)): ?>
+                        <a href="index.php?page=usuarios" class="search-btn" style="background-color: var(--text-secondary);"><i class="bi bi-x-circle"></i> Limpar</a>
+                    <?php endif; ?>
+                </form>
                 <a href="add_user.php" class="add-user-btn">
                     <i class="bi bi-plus-circle"></i> Adicionar Novo Usuário
                 </a>
             </div>
 
-            <div class="user-cards-grid" id="user-cards-grid">
+            <div class="user-cards-grid">
                 <?php if ($has_results): ?>
                     <?php foreach ($users as $user):
                         $registered_date = date('d/m/Y', strtotime($user['created_at']));
                     ?>
-                        <a href="user_details.php?id=<?= $user['id'] ?>" class="user-card"
-                            data-name="<?= htmlspecialchars(strtolower($user['name'])) ?>"
-                            data-email="<?= htmlspecialchars(strtolower($user['email'])) ?>">
+                        <a href="user_details.php?id=<?= $user['id'] ?>" class="user-card">
                             <div class="user-card-content">
                                 <i class="bi bi-person-circle user-icon"></i>
                                 <div class="user-card-details">
@@ -351,15 +402,15 @@ $has_results = !empty($users);
                         </a>
                     <?php endforeach; ?>
                 <?php else: ?>
-                    <div class="no-users-found" id="no-users-message">
+                    <div class="no-users-found">
                         <i class="bi bi-people-fill"></i>
-                        <p>Nenhum usuário encontrado.</p>
-                        <p>Comece adicionando novos usuários!</p>
+                        <p>Nenhum usuário encontrado <?= !empty($search_term) ? "para o termo de busca \"**" . htmlspecialchars($search_term) . "**\"." : "." ?></p>
+                        <p><?= !empty($search_term) ? "Tente um termo diferente ou " : "" ?>Comece adicionando novos usuários!</p>
                     </div>
                 <?php endif; ?>
             </div>
 
-            <?php if ($total_pages > 1): ?>
+            <?php if (empty($search_term) && $total_pages > 1): ?>
                 <div class="pagination">
                     <a href="index.php?page=usuarios&p=<?= max(1, $current_page - 1) ?>" class="<?= ($current_page <= 1) ? 'disabled' : '' ?>"><i class="bi bi-arrow-left"></i> Anterior</a>
                     <?php for ($i = 1; $i <= $total_pages; $i++): ?>
@@ -370,37 +421,5 @@ $has_results = !empty($users);
             <?php endif; ?>
         </main>
     </div>
-    <script>
-        document.getElementById('search-input').addEventListener('keyup', function() {
-            const filter = this.value.toLowerCase();
-            const cards = document.querySelectorAll('.user-card');
-            const noUsersMessage = document.getElementById('no-users-message');
-            let found = false;
-
-            cards.forEach(card => {
-                const name = card.dataset.name;
-                const email = card.dataset.email;
-
-                if (name.includes(filter) || email.includes(filter)) {
-                    card.style.display = "";
-                    found = true;
-                } else {
-                    card.style.display = "none";
-                }
-            });
-
-            if (noUsersMessage) {
-                if (!found && filter !== '') {
-                    noUsersMessage.style.display = 'block';
-                    noUsersMessage.innerHTML = '<i class="bi bi-people-fill"></i><p>Nenhum usuário encontrado com esse filtro na página atual.</p>';
-                } else if (!found && filter === '') {
-                    noUsersMessage.style.display = 'block';
-                    noUsersMessage.innerHTML = '<i class="bi bi-people-fill"></i><p>Nenhum usuário encontrado.</p><p>Comece adicionando novos usuários!</p>';
-                } else {
-                    noUsersMessage.style.display = 'none';
-                }
-            }
-        });
-    </script>
 </body>
 </html>
