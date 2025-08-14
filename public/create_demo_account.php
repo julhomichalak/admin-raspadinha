@@ -3,8 +3,8 @@
 session_start();
 
 // Inclui os mesmos arquivos de verificação de autenticação e conexão com o banco.
-require_once __DIR__ . '/../../includes/auth_check.php';
-require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../includes/auth_check.php';
+require_once __DIR__ . '/../config/database.php';
 
 // 1. Garante que a requisição seja do tipo POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
