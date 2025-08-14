@@ -4,17 +4,31 @@
 // então $pdo e $_SESSION['admin_user'] já estão disponíveis.
 
 // Definir o fuso horário para São Paulo (GMT-3)
-// É ideal que esta linha esteja em um arquivo de configuração global (ex: config/app.php)
-// que é incluído no início de todas as requisições.
 date_default_timezone_set('America/Sao_Paulo');
 
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 $page = 'usuarios'; // Define a página atual para o menu de navegação lateral
 
+// --- Lógica de Paginação ---
+$users_per_page = 30; // Define o número de usuários por página
+$current_page = isset($_GET['p']) && is_numeric($_GET['p']) ? (int)$_GET['p'] : 1; // Pega o número da página na URL, padrão é 1
+$offset = ($current_page - 1) * $users_per_page; // Calcula o ponto de partida da consulta
+
+// Contar o número total de usuários para a paginação
+$total_users_stmt = $pdo->query("SELECT COUNT(*) FROM users");
+$total_users = $total_users_stmt->fetchColumn();
+$total_pages = ceil($total_users / $users_per_page); // Calcula o número total de páginas
+
 // Lógica PHP específica para a página de usuários
-// Agora selecionamos também a coluna 'created_at'
-$recent_users_stmt = $pdo->query("SELECT id, name, email, saldo, created_at FROM users ORDER BY created_at DESC LIMIT 100");
+// Ajusta a consulta para usar LIMIT e OFFSET para a paginação
+$recent_users_stmt = $pdo->prepare("SELECT id, name, email, saldo, created_at FROM users ORDER BY created_at DESC LIMIT :limit OFFSET :offset");
+$recent_users_stmt->bindParam(':limit', $users_per_page, PDO::PARAM_INT);
+$recent_users_stmt->bindParam(':offset', $offset, PDO::PARAM_INT);
+$recent_users_stmt->execute();
 $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Determina se há resultados de busca para o JS exibir a mensagem correta.
+$has_results = !empty($users);
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -106,67 +120,63 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
             gap: 1.5rem;
             margin-top: 1.5rem;
         }
-
-        /* Estilos do Card de Usuário (Ajustados para a imagem) */
         .user-card {
-            background-color: var(--bg-light); /* Fundo similar ao da imagem */
-            border: 1px solid var(--border-color); /* Borda sutil */
+            background-color: var(--bg-light);
+            border: 1px solid var(--border-color);
             border-radius: 10px;
-            padding: 1.2rem; /* Padding ajustado */
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1); /* Sombra mais suave */
+            padding: 1.2rem;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
             display: flex;
             flex-direction: column;
-            justify-content: flex-start; /* Alinha o conteúdo ao topo */
+            justify-content: flex-start;
             transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
-            text-decoration: none; /* Para garantir que o card inteiro possa ser clicável se for um link */
-            color: inherit; /* Herda a cor do texto para links */
+            text-decoration: none;
+            color: inherit;
         }
         .user-card:hover {
-            transform: translateY(-3px); /* Efeito de levitar sutil */
-            border-color: var(--accent-blue); /* Borda azul no hover */
-            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2); /* Sombra mais pronunciada */
+            transform: translateY(-3px);
+            border-color: var(--accent-blue);
+            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2);
         }
 
-        .user-card-content { /* Novo wrapper para o conteúdo principal */
+        .user-card-content {
             display: flex;
             align-items: center;
             gap: 0.8rem;
-            margin-bottom: 0.5rem; /* Espaço após nome/email */
+            margin-bottom: 0.5rem;
         }
         .user-card-content .user-icon {
-            font-size: 1.5rem; /* Ícone menor */
-            color: var(--accent-blue); /* Cor do ícone */
+            font-size: 1.5rem;
+            color: var(--accent-blue);
         }
         .user-card-details {
             display: flex;
             flex-direction: column;
             text-align: left;
-            overflow-x: hidden; /* Adicione esta linha */
+            overflow-x: hidden;
             word-wrap: break-word;
             overflow-wrap: break-word;
         }
         .user-card-details h3 {
             margin: 0;
-            font-size: 1.1rem; /* Tamanho da fonte do nome */
-            color: var(--accent-blue); /* Cor azul para o nome */
-            font-weight: 600; /* Negrito para o nome */
+            font-size: 1.1rem;
+            color: var(--accent-blue);
+            font-weight: 600;
         }
         .user-card-details p {
             margin: 0;
-            font-size: 0.85rem; /* Tamanho da fonte do email */
-            color: var(--text-secondary); /* Cor secundária para o email */
+            font-size: 0.85rem;
+            color: var(--text-secondary);
         }
         .user-card-date {
-            font-size: 0.8rem; /* Tamanho da fonte da data */
-            color: var(--text-secondary); /* Cor secundária para a data */
-            margin-top: 0.5rem; /* Espaço para a data */
-            align-self: flex-start; /* Alinha a data à esquerda, abaixo do email */
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-top: 0.5rem;
+            align-self: flex-start;
         }
 
-        /* Oculta saldo e ações conforme a imagem, ou mova para uma página de detalhes */
         .user-card-balance, .user-card-actions {
-            display: none; /* Esconde estes elementos do layout principal do card */
-            /* Se precisar que apareçam em algum contexto, remova este 'display: none;' */
+            display: none;
         }
 
         /* Placeholder para mensagem de nenhum usuário encontrado */
@@ -183,32 +193,68 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
             margin-bottom: 1rem;
             color: var(--accent-blue);
         }
-            /* ---------------------------------------------------- */
+
+        /* Estilos para a paginação */
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
+            margin-top: 2rem;
+        }
+        .pagination a {
+            text-decoration: none;
+            color: var(--text-secondary);
+            padding: 0.6rem 1rem;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            transition: all 0.2s;
+            font-weight: 500;
+        }
+        .pagination a:hover {
+            background-color: #2a3038;
+            color: var(--text-primary);
+        }
+        .pagination a.active {
+            background-color: var(--accent-blue);
+            color: #fff;
+            border-color: var(--accent-blue);
+        }
+        .pagination a.disabled {
+            opacity: 0.5;
+            pointer-events: none;
+        }
+        .pagination-info {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        /* ---------------------------------------------------- */
         /* RESPONSIVIDADE */
         /* ---------------------------------------------------- */
         @media (max-width: 992px) {
             .dashboard-grid {
-                grid-template-columns: 1fr; /* Muda para uma coluna, empilhando sidebar e main-content */
+                grid-template-columns: 1fr;
                 gap: 1.5rem;
                 padding: 1.5rem;
             }
             .sidebar {
-                order: 2; /* Move a sidebar para baixo em telas menores */
+                order: 2;
             }
             .main-content {
-                order: 1; /* Garante que o conteúdo principal fique no topo */
+                order: 1;
             }
             .user-cards-grid {
-                grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); /* Ajusta a largura mínima dos cards */
-                gap: 1rem; /* Reduz o espaçamento entre os cards */
+                grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+                gap: 1rem;
             }
             .search-container {
-                flex-direction: column; /* Empilha a barra de busca e o botão de adicionar */
+                flex-direction: column;
                 gap: 0.75rem;
             }
             .add-user-btn {
-                width: 100%; /* O botão de adicionar ocupa a largura total */
-                justify-content: center; /* Centraliza o ícone e o texto no botão */
+                width: 100%;
+                justify-content: center;
             }
         }
 
@@ -248,6 +294,10 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
             .admin-profile p {
                 font-size: 0.8rem;
             }
+            .pagination a {
+                padding: 0.5rem 0.8rem;
+                font-size: 0.8rem;
+            }
         }
     </style>
 </head>
@@ -283,15 +333,13 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
             </div>
 
             <div class="user-cards-grid" id="user-cards-grid">
-                <?php if (!empty($users)): ?>
+                <?php if ($has_results): ?>
                     <?php foreach ($users as $user):
-                        // Formata a data de cadastro para exibição no fuso horário de São Paulo
-                        // Garanta que date_default_timezone_set('America/Sao_Paulo'); esteja no topo ou em um arquivo global
-                        $registered_date = date('d/m/Y', strtotime($user['created_at'])); // Apenas data, sem hora, como na imagem
+                        $registered_date = date('d/m/Y', strtotime($user['created_at']));
                     ?>
                         <a href="user_details.php?id=<?= $user['id'] ?>" class="user-card"
-                           data-name="<?= htmlspecialchars(strtolower($user['name'])) ?>"
-                           data-email="<?= htmlspecialchars(strtolower($user['email'])) ?>">
+                            data-name="<?= htmlspecialchars(strtolower($user['name'])) ?>"
+                            data-email="<?= htmlspecialchars(strtolower($user['email'])) ?>">
                             <div class="user-card-content">
                                 <i class="bi bi-person-circle user-icon"></i>
                                 <div class="user-card-details">
@@ -300,50 +348,56 @@ $users = $recent_users_stmt->fetchAll(PDO::FETCH_ASSOC);
                                 </div>
                             </div>
                             <span class="user-card-date">Membro desde: <?= $registered_date ?></span>
-
-                            </a>
+                        </a>
                     <?php endforeach; ?>
                 <?php else: ?>
-                    <div class="no-users-found">
+                    <div class="no-users-found" id="no-users-message">
                         <i class="bi bi-people-fill"></i>
                         <p>Nenhum usuário encontrado.</p>
                         <p>Comece adicionando novos usuários!</p>
                     </div>
                 <?php endif; ?>
             </div>
+
+            <?php if ($total_pages > 1): ?>
+                <div class="pagination">
+                    <a href="index.php?page=usuarios&p=<?= max(1, $current_page - 1) ?>" class="<?= ($current_page <= 1) ? 'disabled' : '' ?>"><i class="bi bi-arrow-left"></i> Anterior</a>
+                    <?php for ($i = 1; $i <= $total_pages; $i++): ?>
+                        <a href="index.php?page=usuarios&p=<?= $i ?>" class="<?= ($i == $current_page) ? 'active' : '' ?>"><?= $i ?></a>
+                    <?php endfor; ?>
+                    <a href="index.php?page=usuarios&p=<?= min($total_pages, $current_page + 1) ?>" class="<?= ($current_page >= $total_pages) ? 'disabled' : '' ?>">Próximo <i class="bi bi-arrow-right"></i></a>
+                </div>
+            <?php endif; ?>
         </main>
     </div>
     <script>
-        // Script de busca atualizado para os cards
         document.getElementById('search-input').addEventListener('keyup', function() {
             const filter = this.value.toLowerCase();
-            const cards = document.querySelectorAll('.user-card'); // Seleciona todos os cards de usuário
-
+            const cards = document.querySelectorAll('.user-card');
+            const noUsersMessage = document.getElementById('no-users-message');
             let found = false;
+
             cards.forEach(card => {
-                const name = card.dataset.name; // Pega o nome do atributo data-name
-                const email = card.dataset.email; // Pega o email do atributo data-email
+                const name = card.dataset.name;
+                const email = card.dataset.email;
 
                 if (name.includes(filter) || email.includes(filter)) {
-                    card.style.display = ""; // Mostra o card
+                    card.style.display = "";
                     found = true;
                 } else {
-                    card.style.display = "none"; // Esconde o card
+                    card.style.display = "none";
                 }
             });
 
-            // Exibir mensagem "Nenhum usuário encontrado" se não houver cards visíveis
-            const noUsersMessage = document.querySelector('.no-users-found');
-            if (noUsersMessage) { // Verifica se o elemento existe
-                if (!found && filter !== '') { // Se não encontrou e o filtro não está vazio
+            if (noUsersMessage) {
+                if (!found && filter !== '') {
                     noUsersMessage.style.display = 'block';
-                    // Atualiza o texto da mensagem para refletir a busca
-                    noUsersMessage.innerHTML = '<i class="bi bi-people-fill"></i><p>Nenhum usuário encontrado com esse filtro.</p>';
+                    noUsersMessage.innerHTML = '<i class="bi bi-people-fill"></i><p>Nenhum usuário encontrado com esse filtro na página atual.</p>';
+                } else if (!found && filter === '') {
+                    noUsersMessage.style.display = 'block';
+                    noUsersMessage.innerHTML = '<i class="bi bi-people-fill"></i><p>Nenhum usuário encontrado.</p><p>Comece adicionando novos usuários!</p>';
                 } else {
-                    // Se encontrar usuários ou o filtro estiver vazio, esconde a mensagem
                     noUsersMessage.style.display = 'none';
-                    // Opcional: restaurar a mensagem original se não houver filtro ativo e nenhum usuário.
-                    // Isso exigiria guardar o HTML original ou recriá-lo.
                 }
             }
         });
