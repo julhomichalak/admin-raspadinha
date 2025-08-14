@@ -473,6 +473,8 @@ $dashboard_total_withdrawals = abs($total_withdrawals_amount_stmt->fetchColumn()
                 <li><a href="index.php?page=usuarios" class="<?= ($page === 'usuarios') ? 'active' : '' ?>"><i class="bi bi-people-fill"></i> Usuários</a></li>
                 <li><a href="index.php?page=financeiro" class="<?= ($page === 'financeiro') ? 'active' : '' ?>"><i class="bi bi-wallet2"></i> Financeiro</a></li>
                 <li><a href="index.php?page=relatorios" class="<?= ($page === 'relatorios') ? 'active' : '' ?>"><i class="bi bi-file-earmark-bar-graph-fill"></i> Relatórios</a></li>
+                <li><a href="index.php?page=contas_demo" class="<?= ($page === 'contas_demo') ? 'active' : '' ?>"><i class="bi bi-joystick"></i> Contas Demo</a></li>
+
             </ul>
             <div class="logout-btn">
                 <a href="../logout.php"><i class="bi bi-box-arrow-right"></i> Sair da Conta</a>
