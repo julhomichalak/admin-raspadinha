@@ -80,7 +80,7 @@ unset($_SESSION['form_feedback']);
                     </div>
                 <?php endif; ?>
 
-                <form id="demo-account-form" method="POST" action="/create_demo_action.php">
+                <form id="demo-account-form" method="POST" action="/create_demo_account.php">
                     <div class="form-group">
                         <label for="name">Nome do Usuário</label>
                         <input type="text" id="name" name="name" required>
