@@ -8,7 +8,7 @@ require_once __DIR__ . '/../config/database.php';
 
 // 1. Garante que a requisição seja do tipo POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header("Location: /index.php?page=dashboard");
+    header("Location: ../index.php?page=dashboard");
     exit();
 }
 
