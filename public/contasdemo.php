@@ -5,7 +5,6 @@ require_once __DIR__ . '/../config/database.php';
 date_default_timezone_set('America/Sao_Paulo');
 
 // A sessão já deve ter sido iniciada pelo index.php, então o PHP Notice não ocorrerá.
-// O $page já está definido como 'contasdemo' no index.php, então o menu lateral será marcado como ativo.
 $page = 'contasdemo';
 
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
@@ -21,7 +20,6 @@ try {
     $demo_users_stmt->execute();
     $demo_users = $demo_users_stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
-    // Em caso de erro, definimos uma mensagem de feedback
     $feedback = [
         'type' => 'error',
         'message' => 'Erro ao buscar contas de demonstração: ' . $e->getMessage()
@@ -72,15 +70,9 @@ try {
 
         /* CSS ESPECÍFICO DESTA PÁGINA (CONTAS DEMO) */
         .main-content { overflow-y: auto; }
-        .content-container {
-            width: 100%;
-            padding: 0 2rem;
-            display: flex;
-            flex-direction: column;
-            gap: 2rem;
-        }
         .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
-        .form-container, .card { background-color: var(--bg-light); padding: 2rem; border-radius: 10px; border: 1px solid var(--border-color); }
+
+        .card { background-color: var(--bg-light); padding: 2rem; border-radius: 10px; border: 1px solid var(--border-color); }
         .form-group { margin-bottom: 1.5rem; }
         .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-secondary); }
         .form-group input { width: 100%; padding: 0.75rem; background-color: var(--bg-dark); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 1rem; }
@@ -102,6 +94,19 @@ try {
         .table-container td form { display: flex; align-items: center; gap: 0.5rem; }
         .table-container td input[type="number"] { width: 80px; text-align: center; }
         .table-container td button { padding: 0.4rem 0.8rem; font-size: 0.9rem; }
+
+        /* Novo CSS para o layout de duas colunas */
+        .content-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr; /* Duas colunas de tamanho igual */
+            gap: 2rem; /* Espaço entre as colunas */
+            margin-bottom: 2rem; /* Espaço na parte de baixo da seção */
+        }
+        @media (max-width: 992px) {
+            .content-grid {
+                grid-template-columns: 1fr; /* Uma única coluna em telas menores */
+            }
+        }
     </style>
 </head>
 <body>
@@ -125,24 +130,24 @@ try {
         </aside>
 
         <main class="main-content">
-            <div class="content-container">
-                <div class="page-header">
-                    <h1>Gerenciamento de Contas Demo</h1>
-                    <p class="text-secondary">Crie novas contas de demonstração e gerencie as existentes.</p>
+            <div class="page-header">
+                <h1>Gerenciamento de Contas Demo</h1>
+                <p class="text-secondary">Crie novas contas de demonstração e gerencie as existentes.</p>
+            </div>
+
+            <?php if ($feedback): ?>
+                <div class="feedback-box <?= htmlspecialchars($feedback['type']) ?>">
+                    <strong><?= htmlspecialchars($feedback['message']) ?></strong>
+                    <?php if (isset($feedback['account_details'])): ?>
+                        <hr style="border-color: rgba(255,255,255,0.1); margin: 0.8rem 0;">
+                        <p><strong>Email:</strong> <?= htmlspecialchars($feedback['account_details']['email']) ?></p>
+                        <p><strong>Senha:</strong> <?= htmlspecialchars($feedback['account_details']['password']) ?></p>
+                        <p><small>Anote a senha, ela não será exibida novamente.</small></p>
+                    <?php endif; ?>
                 </div>
+            <?php endif; ?>
 
-                <?php if ($feedback): ?>
-                    <div class="feedback-box <?= htmlspecialchars($feedback['type']) ?>">
-                        <strong><?= htmlspecialchars($feedback['message']) ?></strong>
-                        <?php if (isset($feedback['account_details'])): ?>
-                            <hr style="border-color: rgba(255,255,255,0.1); margin: 0.8rem 0;">
-                            <p><strong>Email:</strong> <?= htmlspecialchars($feedback['account_details']['email']) ?></p>
-                            <p><strong>Senha:</strong> <?= htmlspecialchars($feedback['account_details']['password']) ?></p>
-                            <p><small>Anote a senha, ela não será exibida novamente.</small></p>
-                        <?php endif; ?>
-                    </div>
-                <?php endif; ?>
-
+            <div class="content-grid">
                 <div class="card">
                     <h2>Criar Nova Conta</h2>
                     <form id="demo-account-form" method="POST" action="create_demo_account.php">
@@ -206,6 +211,9 @@ try {
                     </div>
                 </div>
             </div>
+
+            <div style="height: 2rem;"></div>
+
         </main>
     </div>
 </body>
