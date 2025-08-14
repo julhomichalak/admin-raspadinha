@@ -148,7 +148,7 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
             // Certifique-se que a URL está correta.
             // Se sua API está na pasta /api, a URL seria '../api/create_demo_account.php'
-            fetch('../api/create_demo_account.php', {
+            fetch('/create_demo_account.php', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
