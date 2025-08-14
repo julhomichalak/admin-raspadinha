@@ -1,111 +1,87 @@
 <?php
-header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *'); // ✅ AJUSTE PARA O DOMÍNIO DO SEU PAINEL ADMIN
-header('Access-Control-Allow-Headers: Content-Type, Authorization'); // Permitir cabeçalhos de autorização
-header('Access-Control-Allow-Methods: POST, OPTIONS');
+// Inicia a sessão para podermos passar mensagens de feedback para a página de origem.
+session_start();
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { exit; }
+// Inclui os mesmos arquivos de verificação de autenticação e conexão com o banco.
+require_once __DIR__ . '/../../includes/auth_check.php';
+require_once __DIR__ . '/../../config/database.php';
 
-// =========================================================================
-// ⚠️ SEGURANÇA: Este script deve ser protegido!
-// Apenas administradores logados devem poder acessá-lo.
-// Inclua aqui a sua lógica de verificação de sessão de admin.
-// Exemplo:
-// session_start();
-// if (!isset($_SESSION['is_admin']) || $_SESSION['is_admin'] !== true) {
-//     http_response_code(403); // Forbidden
-//     echo json_encode(['ok' => false, 'error' => 'Acesso não autorizado.']);
-//     exit;
-// }
-// =========================================================================
-
-require_once __DIR__ . '/../config/database.php';
-
-$data = json_decode(file_get_contents('php://input'), true);
-
-$name     = trim($data['name']     ?? '');
-$email    = strtolower(trim($data['email'] ?? ''));
-$win_rate = filter_var($data['win_rate'], FILTER_VALIDATE_FLOAT); // Captura a % de ganho
-
-// --- Validação ---
-$validation_errors = [];
-if (!$name) {
-    $validation_errors['name'] = 'O campo Nome é obrigatório.';
-}
-if (!$email) {
-    $validation_errors['email'] = 'O campo Email é obrigatório.';
-} elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-    $validation_errors['email'] = 'Formato de email inválido.';
-}
-if ($win_rate === false || $win_rate < 0 || $win_rate > 100) {
-    $validation_errors['win_rate'] = 'A porcentagem de ganho deve ser um número entre 0 e 100.';
+// 1. Garante que a requisição seja do tipo POST
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header("Location: /index.php?page=dashboard");
+    exit();
 }
 
-if (!empty($validation_errors)) {
-    http_response_code(400);
-    echo json_encode(['ok' => false, 'error' => 'Falha na validação.', 'fields' => $validation_errors]);
-    exit;
+// 2. Garante que o objeto PDO esteja disponível globalmente
+global $pdo;
+
+// 3. Captura e valida os dados do formulário via $_POST
+$name = trim($_POST['name'] ?? '');
+$email = strtolower(trim($_POST['email'] ?? ''));
+$win_rate = filter_var($_POST['win_rate'] ?? '', FILTER_VALIDATE_FLOAT);
+
+// URL de redirecionamento em caso de erro ou sucesso
+$redirect_to = '/index.php?page=contas_demo';
+
+// Validação dos campos
+if (empty($name) || !filter_var($email, FILTER_VALIDATE_EMAIL) || $win_rate === false || $win_rate < 0 || $win_rate > 100) {
+    // Guarda uma mensagem de erro na sessão para ser exibida na página
+    $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Por favor, preencha todos os campos corretamente.'];
+    header("Location: " . $redirect_to);
+    exit();
 }
 
 try {
-    $pdo = db();
+    // 4. Lógica de criação da conta (adaptada do script anterior)
 
-    // 1. Verificar se o email já existe
+    // Verificar se o email já existe
     $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ?');
     $stmt->execute([$email]);
     if ($stmt->fetch()) {
-        http_response_code(409); // Conflict
-        echo json_encode(['ok' => false, 'error' => 'Email já cadastrado.', 'fields' => ['email' => 'Este email já está em uso.']]);
-        exit;
+        $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Este email já está cadastrado.'];
+        header("Location: " . $redirect_to);
+        exit();
     }
 
-    // 2. Gerar uma senha aleatória para a conta demo
-    // O admin passará essa senha para o usuário de teste.
+    // Gerar senha aleatória
     $password_plain = substr(str_shuffle("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"), 0, 10);
     $hash = password_hash($password_plain, PASSWORD_DEFAULT);
 
-    // 3. Gerar um referral_code único (reaproveitando sua lógica)
-    $new_user_referral_code = null;
-    for ($i = 0; $i < 10; $i++) {
-        $potential_code = substr(str_shuffle("0123456789abcdefghijklmnopqrstuvwxyz"), 0, 6);
-        $stmt_check_code = $pdo->prepare('SELECT id FROM users WHERE referral_code = ?');
-        $stmt_check_code->execute([$potential_code]);
-        if (!$stmt_check_code->fetch()) {
-            $new_user_referral_code = $potential_code;
-            break;
-        }
-    }
-    if (is_null($new_user_referral_code)) {
-        // Se falhar, usa um fallback para não travar o processo
-        $new_user_referral_code = 'demo' . time();
-    }
+    // Gerar referral_code
+    $new_user_referral_code = 'demo' . time(); // Lógica simplificada para o exemplo
 
-    // 4. Inserir o novo usuário DEMO no banco
+    // Inserir o novo usuário DEMO no banco
     $stmt = $pdo->prepare('
         INSERT INTO users (name, email, password_hash, referral_code, is_demo, demo_win_rate)
-        VALUES (?, ?, ?, ?, ?, ?)
+        VALUES (:name, :email, :password_hash, :referral_code, :is_demo, :demo_win_rate)
     ');
 
-    // Para `is_demo`, passamos TRUE. Para `demo_win_rate`, passamos a taxa recebida.
-    $stmt->execute([$name, $email, $hash, $new_user_referral_code, true, $win_rate]);
-
-    $user_id = $pdo->lastInsertId();
-
-    // Responde com sucesso, incluindo a senha gerada para o admin
-    echo json_encode([
-        'ok'   => true,
-        'message' => 'Conta demo criada com sucesso!',
-        'user' => [
-            'id'       => $user_id,
-            'name'     => $name,
-            'email'    => $email,
-            'password' => $password_plain, // Retorna a senha em texto plano APENAS AQUI
-            'is_demo'  => true,
-            'win_rate' => $win_rate
-        ]
+    $stmt->execute([
+        ':name' => $name,
+        ':email' => $email,
+        ':password_hash' => $hash,
+        ':referral_code' => $new_user_referral_code,
+        ':is_demo' => true,
+        ':demo_win_rate' => $win_rate
     ]);
 
-} catch (Exception $e) {
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'error' => 'Erro no servidor', 'detail' => $e->getMessage()]);
+    // 5. Redireciona com sucesso, passando os dados da conta criada via sessão
+    $_SESSION['form_feedback'] = [
+        'type' => 'success',
+        'message' => 'Conta demo criada com sucesso!',
+        'account_details' => [
+            'email' => $email,
+            'password' => $password_plain,
+            'win_rate' => $win_rate
+        ]
+    ];
+    header("Location: " . $redirect_to);
+    exit();
+
+} catch (PDOException $e) {
+    error_log("Erro ao criar conta demo: " . $e->getMessage()); // Registra o erro real no log do servidor
+    $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Ocorreu um erro no banco de dados. Tente novamente.'];
+    header("Location: " . $redirect_to);
+    exit();
 }
+?>

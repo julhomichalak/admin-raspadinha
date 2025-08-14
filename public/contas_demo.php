@@ -1,12 +1,17 @@
 <?php
 // public/contas_demo.php
-// Este arquivo será incluído pelo index.php principal.
-// As verificações de autenticação já foram feitas.
 
-// Define a variável $page para que o menu lateral marque o item correto como 'active'
+// 1. Inicia a sessão para poder LER as mensagens de feedback do script de ação
+session_start();
+
+// Define a variável $page para o menu lateral
 $page = 'contas_demo';
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
+// 2. Verifica se há alguma mensagem de feedback na sessão
+$feedback = $_SESSION['form_feedback'] ?? null;
+// Limpa a mensagem da sessão para que ela não seja exibida em recarregamentos futuros
+unset($_SESSION['form_feedback']);
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -26,81 +31,34 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
             --text-secondary: #8b949e;
             --accent-blue: #58A6FF;
             --accent-green: #3FB950;
+            --accent-red: #E24C4C;
         }
         body { font-family: 'Inter', sans-serif; background-color: var(--bg-dark); color: var(--text-primary); margin:0; }
         .dashboard-grid { display: grid; grid-template-columns: 280px 1fr; gap: 2rem; padding: 2rem; min-height: 100vh; }
         .sidebar { background-color: var(--bg-light); border: 1px solid var(--border-color); border-radius: 10px; padding: 1.5rem; display: flex; flex-direction: column; }
-        /* ... Cole o resto do seu CSS aqui ... */
+        /* Adicione o restante do seu CSS aqui para garantir a formatação completa */
 
-        /* Estilos adicionais para o formulário */
-        .form-container {
-            background-color: var(--bg-light);
-            padding: 2rem;
-            border-radius: 10px;
-            border: 1px solid var(--border-color);
-            max-width: 600px;
-        }
-        .form-group {
-            margin-bottom: 1.5rem;
-        }
-        .form-group label {
-            display: block;
-            margin-bottom: 0.5rem;
-            font-weight: 500;
-            color: var(--text-secondary);
-        }
-        .form-group input {
-            width: 100%;
-            padding: 0.75rem;
-            background-color: var(--bg-dark);
-            border: 1px solid var(--border-color);
-            border-radius: 6px;
-            color: var(--text-primary);
-            font-size: 1rem;
-        }
-        .form-group input:focus {
-            outline: none;
-            border-color: var(--accent-blue);
-        }
-        .submit-btn {
-            width: 100%;
-            padding: 0.8rem;
-            background-color: var(--accent-blue);
-            color: #fff;
-            border: none;
-            border-radius: 6px;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background-color 0.2s;
-        }
-        .submit-btn:hover {
-            background-color: #4a90e2;
-        }
-        #form-result {
-            margin-top: 1.5rem;
-            padding: 1rem;
-            border-radius: 6px;
-            display: none; /* Começa escondido */
-        }
-        #form-result.success {
-            background-color: rgba(63, 185, 80, 0.1);
-            border: 1px solid var(--accent-green);
-            color: var(--accent-green);
-            display: block;
-        }
-        #form-result.error {
-            background-color: rgba(226, 76, 76, 0.1);
-            border: 1px solid #E24C4C;
-            color: #E24C4C;
-            display: block;
-        }
+        /* Estilos para o formulário */
+        .form-container { background-color: var(--bg-light); padding: 2rem; border-radius: 10px; border: 1px solid var(--border-color); max-width: 600px; }
+        .form-group { margin-bottom: 1.5rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-secondary); }
+        .form-group input { width: 100%; padding: 0.75rem; background-color: var(--bg-dark); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 1rem; }
+        .form-group input:focus { outline: none; border-color: var(--accent-blue); }
+        .submit-btn { width: 100%; padding: 0.8rem; background-color: var(--accent-blue); color: #fff; border: none; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
+        .submit-btn:hover { background-color: #4a90e2; }
+
+        /* Estilos para a caixa de feedback */
+        .feedback-box { padding: 1rem; margin-bottom: 1.5rem; border-radius: 6px; border: 1px solid transparent; }
+        .feedback-box.success { background-color: rgba(63, 185, 80, 0.1); border-color: var(--accent-green); color: var(--accent-green); }
+        .feedback-box.error { background-color: rgba(226, 76, 76, 0.1); border-color: var(--accent-red); color: var(--accent-red); }
+        .feedback-box p { margin: 0.2rem 0; }
+        .feedback-box small { opacity: 0.8; }
     </style>
 </head>
 <body>
     <div class="dashboard-grid">
 
-        <?php include 'sidebar.php'; // Assumindo que você moveu a sidebar para um arquivo separado ?>
+        <?php include 'sidebar.php'; // Ou o caminho correto para sua sidebar ?>
 
         <main class="main-content">
             <div class="page-header">
@@ -109,7 +67,20 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
             </div>
 
             <div class="form-container">
-                <form id="demo-account-form">
+
+                <?php if ($feedback): ?>
+                    <div class="feedback-box <?= htmlspecialchars($feedback['type']) ?>">
+                        <strong><?= htmlspecialchars($feedback['message']) ?></strong>
+                        <?php if (isset($feedback['account_details'])): ?>
+                            <hr style="border-color: rgba(255,255,255,0.1); margin: 0.8rem 0;">
+                            <p><strong>Email:</strong> <?= htmlspecialchars($feedback['account_details']['email']) ?></p>
+                            <p><strong>Senha:</strong> <?= htmlspecialchars($feedback['account_details']['password']) ?></p>
+                            <p><small>Anote a senha, ela não será exibida novamente.</small></p>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+
+                <form id="demo-account-form" method="POST" action="admin/actions/create_demo_action.php">
                     <div class="form-group">
                         <label for="name">Nome do Usuário</label>
                         <input type="text" id="name" name="name" required>
@@ -124,66 +95,9 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
                     </div>
                     <button type="submit" class="submit-btn">Gerar Conta Demo</button>
                 </form>
-                <div id="form-result"></div>
             </div>
         </main>
     </div>
 
-    <script>
-        document.getElementById('demo-account-form').addEventListener('submit', function(event) {
-            event.preventDefault();
-
-            const resultDiv = document.getElementById('form-result');
-            const submitButton = event.target.querySelector('button[type="submit"]');
-
-            // Desabilita o botão para evitar múltiplos envios
-            submitButton.disabled = true;
-            submitButton.textContent = 'Gerando...';
-
-            const formData = {
-                name: document.getElementById('name').value,
-                email: document.getElementById('email').value,
-                win_rate: parseFloat(document.getElementById('win_rate').value)
-            };
-
-            // Certifique-se que a URL está correta.
-            // Se sua API está na pasta /api, a URL seria '../api/create_demo_account.php'
-            fetch('/create_demo_account.php', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(formData)
-            })
-            .then(response => response.json())
-            .then(data => {
-                resultDiv.className = ''; // Limpa classes anteriores
-                if (data.ok) {
-                    resultDiv.classList.add('success');
-                    resultDiv.innerHTML = `
-                        <strong>Sucesso!</strong> Conta criada.<br>
-                        <strong>Email:</strong> ${data.user.email}<br>
-                        <strong>Senha:</strong> ${data.user.password}<br>
-                        <small>Anote a senha, ela não será exibida novamente.</small>
-                    `;
-                    event.target.reset(); // Limpa o formulário
-                } else {
-                    resultDiv.classList.add('error');
-                    resultDiv.innerHTML = `<strong>Erro:</strong> ${data.error || 'Não foi possível criar a conta.'}`;
-                }
-            })
-            .catch(error => {
-                resultDiv.className = '';
-                resultDiv.classList.add('error');
-                resultDiv.innerHTML = '<strong>Erro de conexão.</strong> Verifique o console para mais detalhes.';
-                console.error('Fetch Error:', error);
-            })
-            .finally(() => {
-                // Reabilita o botão após a conclusão
-                submitButton.disabled = false;
-                submitButton.textContent = 'Gerar Conta Demo';
-            });
-        });
-    </script>
-</body>
+    </body>
 </html>
