@@ -8,7 +8,7 @@ require_once __DIR__ . '/../config/database.php'; // Inclua o PDO aqui para que 
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
 // --- Roteamento Simples ---
-$allowed_pages = ['dashboard', 'usuarios', 'financeiro', 'relatorios', 'contasdemo'];
+$allowed_pages = ['dashboard', 'usuarios', 'financeiro', 'relatorios', 'contasdemo', 'gerenciarjogos'];
 $page = $_GET['page'] ?? 'dashboard';
 
 // Valida a página requisitada
