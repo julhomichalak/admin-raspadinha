@@ -393,33 +393,29 @@ try {
                                     <tr>
                                         <td><?= htmlspecialchars($bonus['game_name']) ?></td>
                                         <td>R$ <?= number_format($bonus['current_faturamento'], 2, ',', '.') ?></td>
-                                        <td>
-                                            <form method="POST" action="update_bonus_settings.php">
-                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                        <form method="POST" action="update_bonus_settings.php">
+                                            <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                            <td>
                                                 <input type="number" name="faturamento_meta" value="<?= htmlspecialchars($bonus['faturamento_meta']) ?>" step="10.00" min="0" style="width: 100px;">
-                                                <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
-                                            </form>
-                                        </td>
-                                        <td>
-                                            <form method="POST" action="update_bonus_settings.php">
-                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                            </td>
+                                            <td>
                                                 <input type="number" name="bonus_amount" value="<?= htmlspecialchars($bonus['bonus_amount']) ?>" step="10.00" min="0" style="width: 100px;">
-                                                <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
-                                            </form>
-                                        </td>
-                                        <td>
-                                            <span class="status-badge <?= $bonus['is_bonus_active'] ? 'active' : 'inactive' ?>">
-                                                <?= $bonus['is_bonus_active'] ? 'Ativo' : 'Inativo' ?>
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <form method="POST" action="toggle_bonus_status.php">
-                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
-                                                <button type="submit" class="submit-btn <?= $bonus['is_bonus_active'] ? 'red' : 'green' ?>" style="width: auto; padding: 0.4rem 0.8rem;">
-                                                    <?= $bonus['is_bonus_active'] ? 'Desativar' : 'Ativar' ?>
-                                                </button>
-                                            </form>
-                                        </td>
+                                            </td>
+                                            <td>
+                                                <span class="status-badge <?= $bonus['is_bonus_active'] ? 'active' : 'inactive' ?>">
+                                                    <?= $bonus['is_bonus_active'] ? 'Ativo' : 'Inativo' ?>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Salvar</button>
+                                                <form method="POST" action="toggle_bonus_status.php" style="display: inline-block; margin-left: 0.5rem;">
+                                                    <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                                    <button type="submit" class="submit-btn <?= $bonus['is_bonus_active'] ? 'red' : 'green' ?>" style="width: auto; padding: 0.4rem 0.8rem;">
+                                                        <?= $bonus['is_bonus_active'] ? 'Desativar' : 'Ativar' ?>
+                                                    </button>
+                                                </form>
+                                            </td>
+                                        </form>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php else: ?>
