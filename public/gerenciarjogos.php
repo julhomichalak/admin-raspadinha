@@ -4,7 +4,7 @@ require_once __DIR__ . '/../config/database.php';
 date_default_timezone_set('America/Sao_Paulo');
 
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
-$page = 'gerenciarjogos';
+$page = 'gerenciar_jogos';
 
 $feedback = $_SESSION['form_feedback'] ?? null;
 unset($_SESSION['form_feedback']);
@@ -40,6 +40,7 @@ try {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        /* [ ... seu CSS completo, sem alterações nesta seção ... ] */
         /* CSS GERAL DA DASHBOARD PARA SEGUIR O PADRÃO */
         :root {
             --bg-dark: #0D1117;
