@@ -346,20 +346,37 @@ CSS
                                             <td>R$ <?= number_format($user['saldo'], 2, ',', '.') ?></td>
                                             <td><?= date('d/m/Y', strtotime($user['created_at'])) ?></td>
                                             <td>
-                                                <form method="POST" action="update_demo_win_rate.php">
+                                                <form method="POST" action="manage_demo_account.php">
                                                     <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['id']) ?>">
+                                                    <input type="hidden" name="action" value="update_win_rate">
                                                     <input type="number" name="new_win_rate" value="<?= htmlspecialchars($user['demo_win_rate']) ?>" step="0.1" min="0" max="100" style="width: 80px;">
                                                     %
                                                     <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
                                                 </form>
                                             </td>
                                             <td>
-                                                </td>
+                                                <form method="POST" action="manage_demo_account.php" style="margin-bottom: 0.5rem;">
+                                                    <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['id']) ?>">
+                                                    <input type="hidden" name="action" value="change_password">
+                                                    <input type="text" name="new_password" placeholder="Nova Senha" required style="width: 100px;">
+                                                    <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem; background-color: var(--accent-blue);">
+                                                        <i class="bi bi-key-fill"></i>
+                                                    </button>
+                                                </form>
+
+                                                <form method="POST" action="manage_demo_account.php" onsubmit="return confirm('Tem certeza que deseja excluir esta conta demo? Esta ação é irreversível.');">
+                                                    <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['id']) ?>">
+                                                    <input type="hidden" name="action" value="delete_account">
+                                                    <button type="submit" class="submit-btn" style="width: auto; background-color: var(--accent-red); padding: 0.4rem 0.8rem;">
+                                                        <i class="bi bi-trash-fill"></i> Excluir
+                                                    </button>
+                                                </form>
+                                            </td>
                                         </tr>
                                     <?php endforeach; ?>
                                 <?php else: ?>
                                     <tr>
-                                        <td colspan="6" style="text-align: center; color: var(--text-secondary);">Nenhuma conta de demonstração encontrada.</td>
+                                        <td colspan="7" style="text-align: center; color: var(--text-secondary);">Nenhuma conta de demonstração encontrada.</td>
                                     </tr>
                                 <?php endif; ?>
                             </tbody>
