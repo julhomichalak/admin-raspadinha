@@ -40,8 +40,7 @@ try {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        /* [ ... seu CSS completo, sem alterações nesta seção ... ] */
-        /* CSS GERAL DA DASHBOARD PARA SEGUIR O PADRÃO */
+        /* [ ... seu CSS completo ... ] */
         :root {
             --bg-dark: #0D1117;
             --bg-light: #161B22;
@@ -185,7 +184,7 @@ try {
         .table-container th { background-color: #1e2a3a; font-weight: 600; }
         .table-container tbody tr:hover { background-color: #2a3038; }
         .table-container td form { display: flex; align-items: center; gap: 0.5rem; }
-        .table-container td input[type="number"] { width: 80px; text-align: center; padding: 0.4rem; background-color: var(--bg-dark); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); }
+        .table-container td input[type="number"] { width: 100px; text-align: center; padding: 0.4rem; background-color: var(--bg-dark); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); }
         .table-container td button { padding: 0.4rem 0.8rem; font-size: 0.9rem; background-color: var(--accent-blue); color: #fff; border: none; border-radius: 6px; cursor: pointer; }
         .table-container td button.red { background-color: var(--accent-red); }
         .table-container td button.green { background-color: var(--accent-green); }
@@ -394,8 +393,20 @@ try {
                                     <tr>
                                         <td><?= htmlspecialchars($bonus['game_name']) ?></td>
                                         <td>R$ <?= number_format($bonus['current_faturamento'], 2, ',', '.') ?></td>
-                                        <td>R$ <?= number_format($bonus['faturamento_meta'], 2, ',', '.') ?></td>
-                                        <td>R$ <?= number_format($bonus['bonus_amount'] - $bonus['current_bonus_paid'], 2, ',', '.') ?></td>
+                                        <td>
+                                            <form method="POST" action="update_bonus_settings.php">
+                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                                <input type="number" name="faturamento_meta" value="<?= htmlspecialchars($bonus['faturamento_meta']) ?>" step="10.00" min="0" style="width: 100px;">
+                                                <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
+                                            </form>
+                                        </td>
+                                        <td>
+                                            <form method="POST" action="update_bonus_settings.php">
+                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                                <input type="number" name="bonus_amount" value="<?= htmlspecialchars($bonus['bonus_amount']) ?>" step="10.00" min="0" style="width: 100px;">
+                                                <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
+                                            </form>
+                                        </td>
                                         <td>
                                             <span class="status-badge <?= $bonus['is_bonus_active'] ? 'active' : 'inactive' ?>">
                                                 <?= $bonus['is_bonus_active'] ? 'Ativo' : 'Inativo' ?>
