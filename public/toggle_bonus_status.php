@@ -13,7 +13,7 @@ global $pdo;
 $game_name = $_POST['game_name'] ?? null;
 
 if (empty($game_name)) {
-    session_start();
+    // A sessão já está ativa, então este session_start() é redundante.
     $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Nome do jogo inválido.'];
     header("Location: /index.php?page=gerenciarjogos");
     exit();
@@ -22,14 +22,18 @@ if (empty($game_name)) {
 try {
     $pdo->beginTransaction();
 
-    // Busca o status atual do bônus para o jogo, com lock para evitar race conditions
+    // Busca o status atual do bônus, usando um alias para a coluna
     $stmt = $pdo->prepare("SELECT is_bonus_active FROM bonus_system WHERE game_name = ? FOR UPDATE");
     $stmt->execute([$game_name]);
     $current_status = $stmt->fetchColumn();
 
-    if ($current_status === false) {
+    // ✅ CORREÇÃO: Verifique se o resultado é NULL (nenhuma linha encontrada)
+    if ($current_status === null) {
         throw new Exception("Sistema de bônus para '$game_name' não encontrado.");
     }
+
+    // A PDO pode retornar o valor 'f' como uma string. Converta para booleano.
+    $current_status = ($current_status === 't' || $current_status === true);
 
     $new_status = !$current_status;
     $status_text = $new_status ? 'ativado' : 'desativado';
@@ -45,14 +49,14 @@ try {
 
     $pdo->commit();
 
-    session_start();
+    // A sessão já está ativa.
     $_SESSION['form_feedback'] = ['type' => 'success', 'message' => "Sistema de bônus para '$game_name' foi $status_text com sucesso."];
     header("Location: /index.php?page=gerenciarjogos");
     exit();
 } catch (Exception $e) {
     if ($pdo->inTransaction()) { $pdo->rollBack(); }
     error_log("Erro ao alternar status do bônus: " . $e->getMessage());
-    session_start();
+    // A sessão já está ativa.
     $_SESSION['form_feedback'] = ['type' => 'error', 'message' => $e->getMessage() ?: 'Erro no banco de dados ao alternar o status do bônus.'];
     header("Location: /index.php?page=gerenciarjogos");
     exit();
