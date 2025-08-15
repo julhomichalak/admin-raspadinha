@@ -1,11 +1,9 @@
 <?php
-// public/update_demo_win_rate.php
+// public/manage_demo_account.php
 
-// Inclui os arquivos de verificação de autenticação e conexão com o banco de dados
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 
-// Redireciona se a requisição não for POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header("Location: /index.php?page=contasdemo");
     exit();
@@ -13,60 +11,82 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 global $pdo;
 
-// Captura e valida os dados do formulário
+// Captura os dados essenciais
 $user_id = filter_input(INPUT_POST, 'user_id', FILTER_VALIDATE_INT);
+$action = $_POST['action'] ?? null;
 $new_win_rate = filter_input(INPUT_POST, 'new_win_rate', FILTER_VALIDATE_FLOAT);
 
-// Verifica se os dados são válidos
-if ($user_id === false || $new_win_rate === false || $new_win_rate < 0 || $new_win_rate > 100) {
-    session_start();
-    $_SESSION['form_feedback'] = [
-        'type' => 'error',
-        'message' => 'Dados de atualização inválidos. Verifique o ID do usuário e a taxa de ganho.'
-    ];
+// Verifica se os dados básicos são válidos
+if ($user_id === false) {
+    $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'ID de usuário inválido.'];
     header("Location: /index.php?page=contasdemo");
     exit();
 }
 
 try {
-    // Prepara a consulta SQL para atualizar a taxa de ganho
-    // A condição 'is_demo = TRUE' garante que apenas contas demo possam ser atualizadas por este script
-    $stmt = $pdo->prepare("UPDATE users SET demo_win_rate = ?, updated_at = NOW() WHERE id = ? AND is_demo = TRUE");
+    // Inicia a transação
+    $pdo->beginTransaction();
 
-    // Executa a consulta com os novos valores
-    $stmt->execute([$new_win_rate, $user_id]);
+    $message = '';
+    $type = 'success';
 
-    // Verifica se alguma linha foi afetada para saber se a atualização foi bem-sucedida
-    if ($stmt->rowCount() > 0) {
-        session_start();
-        $_SESSION['form_feedback'] = [
-            'type' => 'success',
-            'message' => 'Taxa de ganho da conta demo atualizada com sucesso.'
-        ];
-    } else {
-        // Se nenhuma linha foi afetada, pode ser que o usuário não exista, não seja uma conta demo,
-        // ou a taxa de ganho já tinha o mesmo valor.
-        session_start();
-        $_SESSION['form_feedback'] = [
-            'type' => 'error',
-            'message' => 'Nenhuma conta demo encontrada com o ID fornecido, ou a taxa de ganho não foi alterada.'
-        ];
+    // Lógica para cada tipo de ação
+    switch ($action) {
+        case 'update_win_rate':
+            if ($new_win_rate === false || $new_win_rate < 0 || $new_win_rate > 100) {
+                throw new Exception('Valor da taxa de ganho é inválido.');
+            }
+            $stmt = $pdo->prepare("UPDATE users SET demo_win_rate = ?, updated_at = NOW() WHERE id = ? AND is_demo = TRUE");
+            $stmt->execute([$new_win_rate, $user_id]);
+            $message = 'Taxa de ganho da conta demo atualizada com sucesso.';
+            break;
+
+        case 'reset_password':
+            $new_password = substr(bin2hex(random_bytes(6)), 0, 8);
+            $password_hash = password_hash($new_password, PASSWORD_DEFAULT);
+            $stmt = $pdo->prepare("UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ? AND is_demo = TRUE");
+            $stmt->execute([$password_hash, $user_id]);
+            $message = "Nova senha gerada com sucesso! Senha: <span style='font-weight: bold;'>{$new_password}</span>";
+            break;
+
+        case 'toggle_block':
+            $stmt = $pdo->prepare("SELECT is_blocked FROM users WHERE id = ? AND is_demo = TRUE");
+            $stmt->execute([$user_id]);
+            $current_status = $stmt->fetchColumn();
+
+            if ($current_status === null) {
+                throw new Exception('Conta demo não encontrada.');
+            }
+            $new_status = !$current_status;
+            $status_text = $new_status ? 'bloqueada' : 'desbloqueada';
+
+            $stmt_update = $pdo->prepare("UPDATE users SET is_blocked = ?, updated_at = NOW() WHERE id = ? AND is_demo = TRUE");
+            $stmt_update->execute([$new_status, $user_id]);
+            $message = "Conta demo foi $status_text com sucesso.";
+            break;
+
+        case 'delete':
+            $stmt = $pdo->prepare("DELETE FROM users WHERE id = ? AND is_demo = TRUE");
+            $stmt->execute([$user_id]);
+            $message = 'Conta demo excluída com sucesso.';
+            break;
+
+        default:
+            throw new Exception('Ação inválida.');
     }
 
-    // Redireciona de volta para a página de gerenciamento de contas demo
+    $pdo->commit();
+    $_SESSION['form_feedback'] = ['type' => $type, 'message' => $message];
+
     header("Location: /index.php?page=contasdemo");
     exit();
 
-} catch (PDOException $e) {
-    // Em caso de erro no banco de dados, registra o erro e exibe uma mensagem genérica
-    error_log("Erro ao atualizar taxa de ganho da conta demo: " . $e->getMessage());
-    session_start();
-    $_SESSION['form_feedback'] = [
-        'type' => 'error',
-        'message' => 'Erro no banco de dados ao tentar atualizar a taxa de ganho.'
-    ];
+} catch (Exception $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log("Erro ao gerenciar conta demo: " . $e->getMessage());
+    $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Erro: ' . $e->getMessage()];
     header("Location: /index.php?page=contasdemo");
     exit();
 }
-
-?>
