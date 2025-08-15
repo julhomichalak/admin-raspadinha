@@ -4,7 +4,7 @@ require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header("Location: /index.php?page=gerenciar_jogos");
+    header("Location: /index.php?page=gerenciarjogos");
     exit();
 }
 
@@ -17,7 +17,7 @@ $bonus_amount = filter_input(INPUT_POST, 'bonus_amount', FILTER_VALIDATE_FLOAT);
 if (empty($game_name)) {
     session_start();
     $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Nome do jogo inválido.'];
-    header("Location: /index.php?page=gerenciar_jogos");
+    header("Location: /index.php?page=gerenciarjogos");
     exit();
 }
 
@@ -40,7 +40,7 @@ try {
     if (empty($update_fields)) {
         session_start();
         $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Nenhum valor válido para atualizar.'];
-        header("Location: /index.php?page=gerenciar_jogos");
+        header("Location: /index.php?page=gerenciarjogos");
         exit();
     }
 
@@ -52,12 +52,12 @@ try {
 
     session_start();
     $_SESSION['form_feedback'] = ['type' => 'success', 'message' => "Configuração de bônus para '$game_name' atualizada."];
-    header("Location: /index.php?page=gerenciar_jogos");
+    header("Location: /index.php?page=gerenciarjogos");
     exit();
 } catch (PDOException $e) {
     error_log("Erro ao atualizar bônus do jogo: " . $e->getMessage());
     session_start();
     $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Erro no banco de dados.'];
-    header("Location: /index.php?page=gerenciar_jogos");
+    header("Location: /index.php?page=gerenciarjogos");
     exit();
 }

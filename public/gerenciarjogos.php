@@ -4,7 +4,7 @@ require_once __DIR__ . '/../config/database.php';
 date_default_timezone_set('America/Sao_Paulo');
 
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
-$page = 'gerenciar_jogos';
+$page = 'gerenciarjogos';
 
 $feedback = $_SESSION['form_feedback'] ?? null;
 unset($_SESSION['form_feedback']);
