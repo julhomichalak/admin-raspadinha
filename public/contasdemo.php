@@ -130,6 +130,7 @@ try {
         }
         .create-account-card {
             max-width: 450px;
+            max-height: 600px;
         }
 
         /* ---------------------------------------------------- */
