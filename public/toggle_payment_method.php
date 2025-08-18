@@ -15,11 +15,14 @@ global $pdo;
 $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
 $is_active_string = $_POST['is_active'] ?? '';
 
-// Converte a string 'true' ou 'false' para um booleano
-$is_active = $is_active_string === 'true';
+// Converte a string 'true' ou 'false' para um booleano de forma segura.
+// filter_var é mais robusto para garantir que o valor seja um booleano válido.
+$is_active = filter_var($is_active_string, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
 
-if ($id === false) {
-    $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'ID de método de pagamento inválido.'];
+// Se o filtro retornar null, significa que o valor não é 'true' ou 'false'.
+// Neste caso, ele é inválido e deve ser tratado como um erro.
+if ($id === false || $is_active === null) {
+    $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'ID ou status de método de pagamento inválido.'];
     header("Location: /index.php?page=gerenciarpagamentos");
     exit();
 }
