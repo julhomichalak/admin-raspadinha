@@ -3,7 +3,7 @@
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 
-$page = 'gerenciar_pagamentos';
+$page = 'gerenciarpagamentos';
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
 // Busca os métodos de pagamento no banco de dados
