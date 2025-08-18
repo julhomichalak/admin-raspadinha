@@ -5,7 +5,7 @@ require_once __DIR__ . '/../config/database.php';
 
 // Redireciona se a requisição não for POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header("Location: /index.php?page=gerenciar_pagamentos");
+    header("Location: /index.php?page=gerenciarpagamentos");
     exit();
 }
 
@@ -20,7 +20,7 @@ $is_active = $is_active_string === 'true';
 
 if ($id === false) {
     $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'ID de método de pagamento inválido.'];
-    header("Location: /index.php?page=gerenciar_pagamentos");
+    header("Location: /index.php?page=gerenciarpagamentos");
     exit();
 }
 
@@ -42,5 +42,5 @@ try {
 }
 
 // Redireciona de volta para a página de gerenciamento
-header("Location: /index.php?page=gerenciar_pagamentos");
+header("Location: /index.php?page=gerenciarpagamentos");
 exit();
