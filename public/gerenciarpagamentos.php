@@ -8,7 +8,7 @@ $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
 try {
     global $pdo;
-    $stmt = $pdo->prepare("SELECT id, name, is_active FROM payment_methods ORDER BY id ASC");
+    $stmt = $pdo->prepare("SELECT id, provider_key, is_active FROM payment_methods ORDER BY id ASC;");
     $stmt->execute();
     $payment_methods = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
@@ -129,7 +129,7 @@ unset($_SESSION['form_feedback']);
                                 <?php foreach ($payment_methods as $method): ?>
                                     <tr>
                                         <td><?= htmlspecialchars($method['id']) ?></td>
-                                        <td><?= htmlspecialchars($method['name']) ?></td>
+                                        <td><?= htmlspecialchars($method['provider_key']) ?></td>
                                         <td>
                                             <span style="color: <?= $method['is_active'] ? 'var(--accent-green)' : 'var(--accent-red)' ?>;">
                                                 <?= $method['is_active'] ? 'Ativo' : 'Inativo' ?>
