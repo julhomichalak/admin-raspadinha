@@ -19,17 +19,20 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
     $where_condition = "";
     $label = "Todo o Período";
 
+    // Convertendo a data do banco de dados para o fuso horário de São Paulo antes de aplicar a comparação
+    $date_column_local = "timezone('America/Sao_Paulo', {$date_column})";
+
     switch ($period) {
         case 'today':
-            $where_condition = "{$date_column} >= CURRENT_DATE AND {$date_column} < (CURRENT_DATE + INTERVAL '1 day')";
+            $where_condition = "{$date_column_local}::date = NOW()::date";
             $label = "Hoje";
             break;
         case 'week':
-            $where_condition = "{$date_column} >= date_trunc('week', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('week', CURRENT_TIMESTAMP) + INTERVAL '1 week')";
+            $where_condition = "{$date_column_local} >= date_trunc('week', NOW()) AND {$date_column_local} < (date_trunc('week', NOW()) + INTERVAL '1 week')";
             $label = "Esta Semana";
             break;
         case 'month':
-            $where_condition = "{$date_column} >= date_trunc('month', CURRENT_TIMESTAMP) AND {$date_column} < (date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month')";
+            $where_condition = "{$date_column_local} >= date_trunc('month', NOW()) AND {$date_column_local} < (date_trunc('month', NOW()) + INTERVAL '1 month')";
             $label = "Este Mês";
             break;
         case 'custom':
@@ -48,7 +51,7 @@ function get_period_query_parts($param_name, $default_period = 'all_time', $date
             $label = "Todo o Período";
             break;
         case 'until_today':
-            $where_condition = "{$date_column} <= (CURRENT_DATE + INTERVAL '1 day' - INTERVAL '1 second')";
+            $where_condition = "{$date_column_local} <= NOW()";
             $label = "Até Hoje";
             break;
         case 'all_including_future':
@@ -78,7 +81,6 @@ function get_pagination_params($total_records, $records_per_page, $current_page_
 
     return ['current_page' => $current_page, 'total_pages' => $total_pages, 'offset' => $offset];
 }
-
 
 // --- Lógica de Carregamento de Dados para Relatórios ---
 global $pdo;
@@ -164,7 +166,7 @@ $deposits_detail_stmt->execute($all_deposits_detail_filter['params']);
 $deposits_detail_results = $deposits_detail_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
-// --- NOVO CÓDIGO: Lógica para o Card de Relatórios de Saques ---
+// --- Lógica para o Card de Relatórios de Saques ---
 $selected_withdrawal_status_detail = $_GET['withdrawal_detail_status_filter'] ?? 'all';
 $withdrawals_detail_filter = get_period_query_parts('withdrawals_detail_period', 'until_today', 'w.created_at');
 
@@ -294,11 +296,12 @@ $top_referrers = $top_referrers_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 
 // --- Dados para Gráfico de Novos Usuários no Mês (Original) ---
-$users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN u.created_at >= CURRENT_DATE THEN 1 END) AS users_today, COUNT(CASE WHEN u.created_at >= date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS users_this_month FROM users u");
+$users_stats_stmt = $pdo->query("SELECT COUNT(CASE WHEN timezone('America/Sao_Paulo', u.created_at)::date = timezone('America/Sao_Paulo', NOW())::date THEN 1 END) AS users_today, COUNT(CASE WHEN timezone('America/Sao_Paulo', u.created_at)::date >= date_trunc('month', timezone('America/Sao_Paulo', NOW())) THEN 1 END) AS users_this_month FROM users u");
 $stats_users = $users_stats_stmt->fetch(PDO::FETCH_ASSOC);
 $users_month_other_days = $stats_users['users_this_month'] - $stats_users['users_today'];
 
 ?>
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
