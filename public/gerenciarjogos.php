@@ -450,7 +450,7 @@ unset($_SESSION['form_feedback']);
             fetchAndRenderData();
 
             // Atualiza os dados a cada 10 segundos
-            setInterval(fetchAndRenderData, 10000);
+            setInterval(fetchAndRenderData, 3000);
         });
     </script>
 </body>
