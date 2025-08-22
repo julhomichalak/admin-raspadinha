@@ -12,6 +12,7 @@ unset($_SESSION['form_feedback']);
 try {
     global $pdo;
 
+    // A consulta agora seleciona apenas o necessário da tabela de jogos
     $games_stmt = $pdo->prepare("SELECT id, name, bet_cost FROM games");
     $games_stmt->execute();
     $games = $games_stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -372,7 +373,8 @@ try {
                         <thead>
                             <tr>
                                 <th>Jogo</th>
-                                <th>Faturamento Atual (R$)</th>
+                                <th>Faturamento (R$)</th>
+                                <th>Bônus Pago (R$)</th>
                                 <th>Meta de Faturamento (R$)</th>
                                 <th>Bônus a Pagar (R$)</th>
                                 <th>Status</th>
@@ -385,6 +387,7 @@ try {
                                     <tr>
                                         <td><?= htmlspecialchars($bonus['game_name']) ?></td>
                                         <td>R$ <?= number_format($bonus['current_faturamento'], 2, ',', '.') ?></td>
+                                        <td>R$ <?= number_format($bonus['current_bonus_paid'], 2, ',', '.') ?></td>
                                         <td>
                                             <form method="POST" action="update_bonus_settings.php">
                                                 <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
@@ -416,7 +419,7 @@ try {
                                 <?php endforeach; ?>
                             <?php else: ?>
                                 <tr>
-                                    <td colspan="6" style="text-align: center; color: var(--text-secondary);">Nenhum sistema de bônus configurado.</td>
+                                    <td colspan="7" style="text-align: center; color: var(--text-secondary);">Nenhum sistema de bônus configurado.</td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>
