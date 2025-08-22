@@ -24,6 +24,14 @@ try {
     $bonus_system_stmt->execute();
     $bonus_systems = $bonus_system_stmt->fetchAll(PDO::FETCH_ASSOC);
 
+    // ✅ CORREÇÃO: Itera sobre os bônus para corrigir o status visual
+    foreach ($bonus_systems as &$bonus) {
+        if ($bonus['is_bonus_active'] && (float)$bonus['current_bonus_paid'] >= (float)$bonus['bonus_amount']) {
+            $bonus['is_bonus_active'] = false; // Define como inativo para a exibição no painel
+        }
+    }
+    unset($bonus); // Desvincula a referência para evitar problemas
+
     http_response_code(200);
     echo json_encode([
         'success' => true,
