@@ -391,14 +391,14 @@ try {
                                         <td>
                                             <form method="POST" action="update_bonus_settings.php">
                                                 <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
-                                                <input type="number" name="faturamento_meta" value="<?= htmlspecialchars($bonus['faturamento_meta']) ?>" step="10.00" min="0" style="width: 100px;">
+                                                <input type="number" name="faturamento_meta" value="<?= htmlspecialchars($bonus['faturamento_meta']) ?>" step="0.01" min="0" style="width: 100px;">
                                                 <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
                                             </form>
                                         </td>
                                         <td>
                                             <form method="POST" action="update_bonus_settings.php">
                                                 <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
-                                                <input type="number" name="bonus_amount" value="<?= htmlspecialchars($bonus['bonus_amount']) ?>" step="10.00" min="0" style="width: 100px;">
+                                                <input type="number" name="bonus_amount" value="<?= htmlspecialchars($bonus['bonus_amount']) ?>" step="0.01" min="0" style="width: 100px;">
                                                 <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
                                             </form>
                                         </td>
