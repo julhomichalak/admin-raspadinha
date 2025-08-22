@@ -349,7 +349,8 @@ unset($_SESSION['form_feedback']);
                                 <th>Status</th>
                                 <th>Ativar/Desativar</th>
                                 <th>Zerar Faturamento</th>
-                                <th>Zerar Bônus Pago</th> </tr>
+                                <th>Zerar Bônus Pago</th>
+                            </tr>
                         </thead>
                         <tbody id="bonus-table-body">
                             </tbody>
@@ -375,17 +376,36 @@ unset($_SESSION['form_feedback']);
                     const result = await response.json();
 
                     if (result.success) {
+
+                        // <-- ALTERAÇÃO: Adicionada lógica de ordenação
+                        // 1. Ordena a lista de jogos pelo custo da aposta (bet_cost)
+                        result.data.games.sort((a, b) => parseFloat(a.bet_cost) - parseFloat(b.bet_cost));
+
+                        // 2. Para ordenar a tabela de bônus na mesma ordem, criamos um mapa de custos
+                        const costMap = new Map();
+                        result.data.games.forEach(game => {
+                            costMap.set(game.name, parseFloat(game.bet_cost));
+                        });
+
+                        // 3. Ordenamos a lista do sistema de bônus usando o mapa de custos
+                        result.data.bonus_systems.sort((a, b) => {
+                            const costA = costMap.get(a.game_name) || 0;
+                            const costB = costMap.get(b.game_name) || 0;
+                            return costA - costB;
+                        });
+                        // Fim da alteração
+
                         renderGamesTable(result.data.games);
                         renderBonusTable(result.data.bonus_systems);
                     } else {
                         console.error("Erro na API:", result.error);
                         gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">${result.error}</td></tr>`;
-                        bonusTableBody.innerHTML = `<tr><td colspan="11" style="text-align: center;">${result.error}</td></tr>`; // <-- ALTERADO: colspan para 11
+                        bonusTableBody.innerHTML = `<tr><td colspan="11" style="text-align: center;">${result.error}</td></tr>`;
                     }
                 } catch (error) {
                     console.error("Erro ao buscar dados:", error);
                     gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">Erro de conexão.</td></tr>`;
-                    bonusTableBody.innerHTML = `<tr><td colspan="11" style="text-align: center;">Erro de conexão.</td></tr>`; // <-- ALTERADO: colspan para 11
+                    bonusTableBody.innerHTML = `<tr><td colspan="11" style="text-align: center;">Erro de conexão.</td></tr>`;
                 }
             };
 
@@ -462,7 +482,7 @@ unset($_SESSION['form_feedback']);
                         `;
                     });
                 } else {
-                    html = `<tr><td colspan="11" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`; // <-- ALTERADO: colspan para 11
+                    html = `<tr><td colspan="11" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
                 }
                 bonusTableBody.innerHTML = html;
             };
