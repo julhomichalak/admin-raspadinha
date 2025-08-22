@@ -364,7 +364,7 @@ unset($_SESSION['form_feedback']);
 
             const fetchAndRenderData = async () => {
                 try {
-                    const response = await fetch('/get-game-and-bonus-data.php');
+                    const response = await fetch('/api/get-game-and-bonus-data.php');
                     const result = await response.json();
 
                     if (result.success) {
@@ -399,14 +399,24 @@ unset($_SESSION['form_feedback']);
                 }
             };
 
+            // ✅ LÓGICA CORRIGIDA: Esta função irá atualizar os valores sem mexer nos inputs
             const renderBonusTable = (bonus_systems) => {
-                bonusTableBody.innerHTML = '';
-                if (bonus_systems && bonus_systems.length > 0) {
-                    bonus_systems.forEach(bonus => {
-                        const statusClass = bonus.is_bonus_active ? 'status-badge active' : 'status-badge inactive';
-                        const statusText = bonus.is_bonus_active ? 'Ativo' : 'Inativo';
-                        const row = document.createElement('tr');
-                        row.innerHTML = `
+                if (!bonus_systems || bonus_systems.length === 0) {
+                    bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
+                    return;
+                }
+
+                // Cria um array para armazenar as linhas a serem adicionadas/atualizadas
+                const newTableBodyContent = [];
+
+                bonus_systems.forEach(bonus => {
+                    const statusClass = bonus.is_bonus_active ? 'status-badge active' : 'status-badge inactive';
+                    const statusText = bonus.is_bonus_active ? 'Ativo' : 'Inativo';
+                    const gameNameId = bonus.game_name.replace(/\s/g, '-');
+
+                    // Constrói a linha completa com todos os dados
+                    newTableBodyContent.push(`
+                        <tr id="bonus-row-${gameNameId}">
                             <td>${bonus.game_name}</td>
                             <td>R$ ${parseFloat(bonus.current_faturamento).toFixed(2).replace('.', ',')}</td>
                             <td>R$ ${parseFloat(bonus.current_bonus_paid).toFixed(2).replace('.', ',')}</td>
@@ -438,18 +448,56 @@ unset($_SESSION['form_feedback']);
                                         ${bonus.is_bonus_active ? 'Desativar' : 'Ativar'}
                                     </button>
                                 </form>
+                                <form method="POST" action="reset_faturamento.php" style="margin-top: 0.5rem;">
+                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
+                                    <button type="submit" class="submit-btn red" style="width: auto; padding: 0.4rem 0.8rem;">Zerar Faturamento</button>
+                                </form>
                             </td>
-                        `;
-                        bonusTableBody.appendChild(row);
-                    });
-                } else {
-                    bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
-                }
+                        </tr>
+                    `);
+                });
+
+                // Agora, substitui o conteúdo da tabela de forma mais segura
+                // Preserva o conteúdo dos inputs sem apagá-los e recriá-los
+                // Esta é a parte que evita que a digitação seja interrompida
+                const tempDiv = document.createElement('div');
+                tempDiv.innerHTML = newTableBodyContent.join('');
+                const newRows = Array.from(tempDiv.querySelectorAll('tr'));
+
+                // Itera sobre as linhas existentes para atualizar os dados
+                Array.from(bonusTableBody.children).forEach(existingRow => {
+                    const existingGameName = existingRow.querySelector('td').textContent;
+                    const newBonusData = bonus_systems.find(b => b.game_name === existingGameName);
+
+                    if (newBonusData) {
+                        existingRow.querySelector('td:nth-child(2)').textContent = `R$ ${parseFloat(newBonusData.current_faturamento).toFixed(2).replace('.', ',')}`;
+                        existingRow.querySelector('td:nth-child(3)').textContent = `R$ ${parseFloat(newBonusData.current_bonus_paid).toFixed(2).replace('.', ',')}`;
+                        existingRow.querySelector('td:nth-child(4)').textContent = `R$ ${parseFloat(newBonusData.faturamento_meta).toFixed(2).replace('.', ',')}`;
+                        existingRow.querySelector('td:nth-child(6)').textContent = `R$ ${parseFloat(newBonusData.bonus_amount).toFixed(2).replace('.', ',')}`;
+
+                        const statusSpan = existingRow.querySelector('.status-badge');
+                        statusSpan.textContent = newBonusData.is_bonus_active ? 'Ativo' : 'Inativo';
+                        statusSpan.className = `status-badge ${newBonusData.is_bonus_active ? 'active' : 'inactive'}`;
+
+                        const toggleButton = existingRow.querySelector('button[name="game_name"]');
+                        toggleButton.textContent = newBonusData.is_bonus_active ? 'Desativar' : 'Ativar';
+                        toggleButton.className = `submit-btn ${newBonusData.is_bonus_active ? 'red' : 'green'}`;
+                    }
+                });
+
+                // Adiciona as novas linhas que ainda não existem
+                newRows.forEach(newRow => {
+                    const gameName = newRow.querySelector('td').textContent;
+                    const existingRow = bonusTableBody.querySelector(`#bonus-row-${gameName.replace(/\s/g, '-')}`);
+                    if (!existingRow) {
+                        bonusTableBody.appendChild(newRow);
+                    }
+                });
             };
 
             fetchAndRenderData();
 
-            // Atualiza os dados a cada 10 segundos
+            // Atualiza os dados a cada 3 segundos
             setInterval(fetchAndRenderData, 3000);
         });
     </script>
