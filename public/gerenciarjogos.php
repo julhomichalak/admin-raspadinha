@@ -361,7 +361,6 @@ unset($_SESSION['form_feedback']);
         document.addEventListener('DOMContentLoaded', () => {
             const gamesTableBody = document.getElementById('games-table-body');
             const bonusTableBody = document.getElementById('bonus-table-body');
-            const feedbackBox = document.querySelector('.feedback-box');
 
             const fetchAndRenderData = async () => {
                 try {
@@ -400,23 +399,17 @@ unset($_SESSION['form_feedback']);
                 }
             };
 
-            // ✅ LÓGICA CORRIGIDA: Esta função irá atualizar os valores sem mexer nos inputs
             const renderBonusTable = (bonus_systems) => {
-                if (!bonus_systems || bonus_systems.length === 0) {
-                    bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
-                    return;
-                }
-
-                bonus_systems.forEach(bonus => {
-                    let row = document.getElementById(`bonus-row-${bonus.game_name.replace(/\s/g, '-')}`);
-                    if (!row) {
-                        // Se a linha não existe, cria ela do zero (apenas na primeira renderização)
-                        row = document.createElement('tr');
-                        row.id = `bonus-row-${bonus.game_name.replace(/\s/g, '-')}`;
+                bonusTableBody.innerHTML = '';
+                if (bonus_systems && bonus_systems.length > 0) {
+                    bonus_systems.forEach(bonus => {
+                        const statusClass = bonus.is_bonus_active ? 'status-badge active' : 'status-badge inactive';
+                        const statusText = bonus.is_bonus_active ? 'Ativo' : 'Inativo';
+                        const row = document.createElement('tr');
                         row.innerHTML = `
                             <td>${bonus.game_name}</td>
-                            <td class="current-faturamento-cell">R$ ${parseFloat(bonus.current_faturamento).toFixed(2).replace('.', ',')}</td>
-                            <td class="current-bonus-paid-cell">R$ ${parseFloat(bonus.current_bonus_paid).toFixed(2).replace('.', ',')}</td>
+                            <td>R$ ${parseFloat(bonus.current_faturamento).toFixed(2).replace('.', ',')}</td>
+                            <td>R$ ${parseFloat(bonus.current_bonus_paid).toFixed(2).replace('.', ',')}</td>
                             <td>R$ ${parseFloat(bonus.faturamento_meta).toFixed(2).replace('.', ',')}</td>
                             <td>
                                 <form method="POST" action="update_bonus_settings.php">
@@ -433,9 +426,9 @@ unset($_SESSION['form_feedback']);
                                     <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
                                 </form>
                             </td>
-                            <td class="status-cell">
-                                <span class="status-badge ${bonus.is_bonus_active ? 'active' : 'inactive'}">
-                                    ${bonus.is_bonus_active ? 'Ativo' : 'Inativo'}
+                            <td>
+                                <span class="${statusClass}">
+                                    ${statusText}
                                 </span>
                             </td>
                             <td>
@@ -445,30 +438,18 @@ unset($_SESSION['form_feedback']);
                                         ${bonus.is_bonus_active ? 'Desativar' : 'Ativar'}
                                     </button>
                                 </form>
-                                <form method="POST" action="reset_faturamento.php" style="margin-top: 0.5rem;">
-                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
-                                    <button type="submit" class="submit-btn red" style="width: auto; padding: 0.4rem 0.8rem;">Zerar</button>
-                                </form>
                             </td>
                         `;
                         bonusTableBody.appendChild(row);
-                    } else {
-                        // Se a linha já existe, apenas atualiza os dados que mudam
-                        row.querySelector('.current-faturamento-cell').textContent = `R$ ${parseFloat(bonus.current_faturamento).toFixed(2).replace('.', ',')}`;
-                        row.querySelector('.current-bonus-paid-cell').textContent = `R$ ${parseFloat(bonus.current_bonus_paid).toFixed(2).replace('.', ',')}`;
-                        const statusSpan = row.querySelector('.status-badge');
-                        statusSpan.textContent = bonus.is_bonus_active ? 'Ativo' : 'Inativo';
-                        statusSpan.className = `status-badge ${bonus.is_bonus_active ? 'active' : 'inactive'}`;
-                        const toggleButton = row.querySelector('button[name="game_name"]');
-                        toggleButton.textContent = bonus.is_bonus_active ? 'Desativar' : 'Ativar';
-                        toggleButton.className = `submit-btn ${bonus.is_bonus_active ? 'red' : 'green'}`;
-                    }
-                });
+                    });
+                } else {
+                    bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
+                }
             };
 
             fetchAndRenderData();
 
-            // Atualiza os dados a cada 3 segundos
+            // Atualiza os dados a cada 10 segundos
             setInterval(fetchAndRenderData, 3000);
         });
     </script>
