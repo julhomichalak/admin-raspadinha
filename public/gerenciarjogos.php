@@ -376,7 +376,9 @@ try {
                                 <th>Faturamento (R$)</th>
                                 <th>Bônus Pago (R$)</th>
                                 <th>Meta de Faturamento (R$)</th>
+                                <th>Ajustar Meta</th>
                                 <th>Bônus a Pagar (R$)</th>
+                                <th>Ajustar Bônus</th>
                                 <th>Status</th>
                                 <th>Ações</th>
                             </tr>
@@ -388,6 +390,7 @@ try {
                                         <td><?= htmlspecialchars($bonus['game_name']) ?></td>
                                         <td>R$ <?= number_format($bonus['current_faturamento'], 2, ',', '.') ?></td>
                                         <td>R$ <?= number_format($bonus['current_bonus_paid'], 2, ',', '.') ?></td>
+                                        <td>R$ <?= number_format($bonus['faturamento_meta'], 2, ',', '.') ?></td>
                                         <td>
                                             <form method="POST" action="update_bonus_settings.php">
                                                 <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
@@ -395,6 +398,7 @@ try {
                                                 <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
                                             </form>
                                         </td>
+                                        <td>R$ <?= number_format($bonus['bonus_amount'], 2, ',', '.') ?></td>
                                         <td>
                                             <form method="POST" action="update_bonus_settings.php">
                                                 <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
@@ -419,7 +423,7 @@ try {
                                 <?php endforeach; ?>
                             <?php else: ?>
                                 <tr>
-                                    <td colspan="7" style="text-align: center; color: var(--text-secondary);">Nenhum sistema de bônus configurado.</td>
+                                    <td colspan="9" style="text-align: center; color: var(--text-secondary);">Nenhum sistema de bônus configurado.</td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>
