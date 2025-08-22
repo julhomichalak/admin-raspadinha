@@ -348,7 +348,8 @@ unset($_SESSION['form_feedback']);
                                 <th>Ajustar Bônus</th>
                                 <th>Status</th>
                                 <th>Ativar/Desativar</th>
-                                <th>Zerar Faturamento</th> </tr>
+                                <th>Zerar Faturamento</th>
+                                <th>Zerar Bônus Pago</th> </tr>
                         </thead>
                         <tbody id="bonus-table-body">
                             </tbody>
@@ -364,10 +365,8 @@ unset($_SESSION['form_feedback']);
             const bonusTableBody = document.getElementById('bonus-table-body');
 
             const fetchAndRenderData = async () => {
-                // <-- ALTERAÇÃO: Verifica se o usuário está digitando em um input antes de atualizar a tela
                 const activeElement = document.activeElement;
                 if (activeElement && activeElement.tagName === 'INPUT' && activeElement.closest('#bonus-table-body')) {
-                    // Se o elemento focado for um input dentro da tabela de bônus, pula a atualização
                     return;
                 }
 
@@ -376,18 +375,17 @@ unset($_SESSION['form_feedback']);
                     const result = await response.json();
 
                     if (result.success) {
-                        // Passa os dados para as funções de renderização
                         renderGamesTable(result.data.games);
                         renderBonusTable(result.data.bonus_systems);
                     } else {
                         console.error("Erro na API:", result.error);
                         gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">${result.error}</td></tr>`;
-                        bonusTableBody.innerHTML = `<tr><td colspan="10" style="text-align: center;">${result.error}</td></tr>`;
+                        bonusTableBody.innerHTML = `<tr><td colspan="11" style="text-align: center;">${result.error}</td></tr>`; // <-- ALTERADO: colspan para 11
                     }
                 } catch (error) {
                     console.error("Erro ao buscar dados:", error);
                     gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">Erro de conexão.</td></tr>`;
-                    bonusTableBody.innerHTML = `<tr><td colspan="10" style="text-align: center;">Erro de conexão.</td></tr>`;
+                    bonusTableBody.innerHTML = `<tr><td colspan="11" style="text-align: center;">Erro de conexão.</td></tr>`; // <-- ALTERADO: colspan para 11
                 }
             };
 
@@ -416,7 +414,6 @@ unset($_SESSION['form_feedback']);
                         const statusClass = bonus.is_bonus_active ? 'status-badge active' : 'status-badge inactive';
                         const statusText = bonus.is_bonus_active ? 'Ativo' : 'Inativo';
 
-                        // <-- ALTERAÇÃO: Adicionamos a nova célula (td) para o botão de zerar faturamento
                         html += `
                             <tr>
                                 <td>${bonus.game_name}</td>
@@ -455,19 +452,23 @@ unset($_SESSION['form_feedback']);
                                         <button type="submit" class="red">Zerar</button>
                                     </form>
                                 </td>
+                                <td>
+                                    <form method="POST" action="reset_bonus.php" onsubmit="return confirm('Tem certeza que deseja zerar o bônus pago deste jogo? Esta ação não pode ser desfeita.');">
+                                        <input type="hidden" name="game_name" value="${bonus.game_name}">
+                                        <button type="submit" class="red">Zerar</button>
+                                    </form>
+                                </td>
                             </tr>
                         `;
                     });
                 } else {
-                    html = `<tr><td colspan="10" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
+                    html = `<tr><td colspan="11" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`; // <-- ALTERADO: colspan para 11
                 }
                 bonusTableBody.innerHTML = html;
             };
 
-            // Inicia a busca de dados assim que a página carregar
             fetchAndRenderData();
 
-            // Atualiza os dados a cada 3 segundos
             setInterval(fetchAndRenderData, 3000);
         });
     </script>
