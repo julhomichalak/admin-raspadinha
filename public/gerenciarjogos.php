@@ -9,6 +9,27 @@ $page = 'gerenciarjogos';
 $feedback = $_SESSION['form_feedback'] ?? null;
 unset($_SESSION['form_feedback']);
 
+try {
+    global $pdo;
+
+    // A consulta agora seleciona apenas o necessário da tabela de jogos
+    $games_stmt = $pdo->prepare("SELECT id, name, bet_cost FROM games");
+    $games_stmt->execute();
+    $games = $games_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $bonus_system_stmt = $pdo->prepare("SELECT * FROM bonus_system");
+    $bonus_system_stmt->execute();
+    $bonus_systems = $bonus_system_stmt->fetchAll(PDO::FETCH_ASSOC);
+    $bonus_systems_map = array_column($bonus_systems, null, 'game_name');
+
+} catch (PDOException $e) {
+    $feedback = [
+        'type' => 'error',
+        'message' => 'Erro ao carregar dados: ' . $e->getMessage()
+    ];
+    $games = [];
+    $bonus_systems_map = [];
+}
 ?>
 
 <!DOCTYPE html>
@@ -326,8 +347,21 @@ unset($_SESSION['form_feedback']);
                                 <th>Ações</th>
                             </tr>
                         </thead>
-                        <tbody id="games-table-body">
-                            </tbody>
+                        <tbody>
+                            <?php if (!empty($games)): ?>
+                                <?php foreach ($games as $game): ?>
+                                    <tr>
+                                        <td><?= htmlspecialchars($game['name']) ?></td>
+                                        <td>R$ <?= number_format($game['bet_cost'], 2, ',', '.') ?></td>
+                                        <td></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr>
+                                    <td colspan="3" style="text-align: center; color: var(--text-secondary);">Nenhum jogo encontrado.</td>
+                                </tr>
+                            <?php endif; ?>
+                        </tbody>
                     </table>
                 </div>
             </div>
@@ -349,109 +383,54 @@ unset($_SESSION['form_feedback']);
                                 <th>Ações</th>
                             </tr>
                         </thead>
-                        <tbody id="bonus-table-body">
-                            </tbody>
+                        <tbody>
+                            <?php if (!empty($bonus_systems)): ?>
+                                <?php foreach ($bonus_systems as $bonus): ?>
+                                    <tr>
+                                        <td><?= htmlspecialchars($bonus['game_name']) ?></td>
+                                        <td>R$ <?= number_format($bonus['current_faturamento'], 2, ',', '.') ?></td>
+                                        <td>R$ <?= number_format($bonus['current_bonus_paid'], 2, ',', '.') ?></td>
+                                        <td>R$ <?= number_format($bonus['faturamento_meta'], 2, ',', '.') ?></td>
+                                        <td>
+                                            <form method="POST" action="update_bonus_settings.php">
+                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                                <input type="number" name="faturamento_meta" value="<?= htmlspecialchars($bonus['faturamento_meta']) ?>" step="0.01" min="0" style="width: 100px;">
+                                                <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
+                                            </form>
+                                        </td>
+                                        <td>R$ <?= number_format($bonus['bonus_amount'], 2, ',', '.') ?></td>
+                                        <td>
+                                            <form method="POST" action="update_bonus_settings.php">
+                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                                <input type="number" name="bonus_amount" value="<?= htmlspecialchars($bonus['bonus_amount']) ?>" step="0.01" min="0" style="width: 100px;">
+                                                <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
+                                            </form>
+                                        </td>
+                                        <td>
+                                            <span class="status-badge <?= $bonus['is_bonus_active'] ? 'active' : 'inactive' ?>">
+                                                <?= $bonus['is_bonus_active'] ? 'Ativo' : 'Inativo' ?>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <form method="POST" action="toggle_bonus_status.php">
+                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($bonus['game_name']) ?>">
+                                                <button type="submit" class="submit-btn <?= $bonus['is_bonus_active'] ? 'red' : 'green' ?>" style="width: auto; padding: 0.4rem 0.8rem;">
+                                                    <?= $bonus['is_bonus_active'] ? 'Desativar' : 'Ativar' ?>
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr>
+                                    <td colspan="9" style="text-align: center; color: var(--text-secondary);">Nenhum sistema de bônus configurado.</td>
+                                </tr>
+                            <?php endif; ?>
+                        </tbody>
                     </table>
                 </div>
             </div>
         </main>
     </div>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            const gamesTableBody = document.getElementById('games-table-body');
-            const bonusTableBody = document.getElementById('bonus-table-body');
-
-            const fetchAndRenderData = async () => {
-                try {
-                    const response = await fetch('/api/get-game-and-bonus-data.php');
-                    const result = await response.json();
-
-                    if (result.success) {
-                        renderGamesTable(result.data.games);
-                        renderBonusTable(result.data.bonus_systems);
-                    } else {
-                        console.error("Erro na API:", result.error);
-                        gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">${result.error}</td></tr>`;
-                        bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">${result.error}</td></tr>`;
-                    }
-                } catch (error) {
-                    console.error("Erro ao buscar dados:", error);
-                    gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">Erro de conexão.</td></tr>`;
-                    bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">Erro de conexão.</td></tr>`;
-                }
-            };
-
-            const renderGamesTable = (games) => {
-                gamesTableBody.innerHTML = '';
-                if (games && games.length > 0) {
-                    games.forEach(game => {
-                        const row = document.createElement('tr');
-                        row.innerHTML = `
-                            <td>${game.name}</td>
-                            <td>R$ ${parseFloat(game.bet_cost).toFixed(2).replace('.', ',')}</td>
-                            <td></td>
-                        `;
-                        gamesTableBody.appendChild(row);
-                    });
-                } else {
-                    gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">Nenhum jogo encontrado.</td></tr>`;
-                }
-            };
-
-            const renderBonusTable = (bonus_systems) => {
-                bonusTableBody.innerHTML = '';
-                if (bonus_systems && bonus_systems.length > 0) {
-                    bonus_systems.forEach(bonus => {
-                        const statusClass = bonus.is_bonus_active ? 'status-badge active' : 'status-badge inactive';
-                        const statusText = bonus.is_bonus_active ? 'Ativo' : 'Inativo';
-                        const row = document.createElement('tr');
-                        row.innerHTML = `
-                            <td>${bonus.game_name}</td>
-                            <td>R$ ${parseFloat(bonus.current_faturamento).toFixed(2).replace('.', ',')}</td>
-                            <td>R$ ${parseFloat(bonus.current_bonus_paid).toFixed(2).replace('.', ',')}</td>
-                            <td>R$ ${parseFloat(bonus.faturamento_meta).toFixed(2).replace('.', ',')}</td>
-                            <td>
-                                <form method="POST" action="update_bonus_settings.php">
-                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
-                                    <input type="number" name="faturamento_meta" value="${parseFloat(bonus.faturamento_meta).toFixed(2)}" step="0.01" min="0" style="width: 100px;">
-                                    <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
-                                </form>
-                            </td>
-                            <td>R$ ${parseFloat(bonus.bonus_amount).toFixed(2).replace('.', ',')}</td>
-                            <td>
-                                <form method="POST" action="update_bonus_settings.php">
-                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
-                                    <input type="number" name="bonus_amount" value="${parseFloat(bonus.bonus_amount).toFixed(2)}" step="0.01" min="0" style="width: 100px;">
-                                    <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
-                                </form>
-                            </td>
-                            <td>
-                                <span class="${statusClass}">
-                                    ${statusText}
-                                </span>
-                            </td>
-                            <td>
-                                <form method="POST" action="toggle_bonus_status.php">
-                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
-                                    <button type="submit" class="submit-btn ${bonus.is_bonus_active ? 'red' : 'green'}" style="width: auto; padding: 0.4rem 0.8rem;">
-                                        ${bonus.is_bonus_active ? 'Desativar' : 'Ativar'}
-                                    </button>
-                                </form>
-                            </td>
-                        `;
-                        bonusTableBody.appendChild(row);
-                    });
-                } else {
-                    bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
-                }
-            };
-
-            fetchAndRenderData();
-
-            // Atualiza os dados a cada 10 segundos
-            setInterval(fetchAndRenderData, 10000);
-        });
-    </script>
 </body>
 </html>
