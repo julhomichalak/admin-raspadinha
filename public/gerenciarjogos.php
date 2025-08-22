@@ -12,7 +12,7 @@ unset($_SESSION['form_feedback']);
 try {
     global $pdo;
 
-    $games_stmt = $pdo->prepare("SELECT * FROM games");
+    $games_stmt = $pdo->prepare("SELECT id, name, bet_cost FROM games");
     $games_stmt->execute();
     $games = $games_stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -40,7 +40,7 @@ try {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        /* [ ... seu CSS completo ... ] */
+        /* [ ... seu CSS completo, sem alterações ... ] */
         :root {
             --bg-dark: #0D1117;
             --bg-light: #161B22;
@@ -326,7 +326,7 @@ try {
         <main class="main-content">
             <div class="page-header">
                 <h1>Gerenciamento de Jogos e Bônus</h1>
-                <p class="text-secondary">Controle a porcentagem de ganho e o sistema de bônus para cada jogo.</p>
+                <p class="text-secondary">Controle o sistema de bônus para cada jogo.</p>
             </div>
 
             <?php if ($feedback): ?>
@@ -343,7 +343,6 @@ try {
                             <tr>
                                 <th>Jogo</th>
                                 <th>Custo da Aposta (R$)</th>
-                                <th>Chance de Ganho (%)</th>
                                 <th>Ações</th>
                             </tr>
                         </thead>
@@ -353,20 +352,12 @@ try {
                                     <tr>
                                         <td><?= htmlspecialchars($game['name']) ?></td>
                                         <td>R$ <?= number_format($game['bet_cost'], 2, ',', '.') ?></td>
-                                        <td>
-                                            <form method="POST" action="update_game_settings.php">
-                                                <input type="hidden" name="game_name" value="<?= htmlspecialchars($game['name']) ?>">
-                                                <input type="number" name="win_chance" value="<?= htmlspecialchars($game['win_chance_percent']) ?>" step="0.1" min="0" max="100" style="width: 80px;">
-                                                %
-                                                <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
-                                            </form>
-                                        </td>
                                         <td></td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php else: ?>
                                 <tr>
-                                    <td colspan="4" style="text-align: center; color: var(--text-secondary);">Nenhum jogo encontrado.</td>
+                                    <td colspan="3" style="text-align: center; color: var(--text-secondary);">Nenhum jogo encontrado.</td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>
