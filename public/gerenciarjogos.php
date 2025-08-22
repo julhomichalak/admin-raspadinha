@@ -1,6 +1,7 @@
 <?php
 // public/gerenciarjogos.php
 require_once __DIR__ . '/../config/database.php';
+// session_start(); // Remova ou comente essa linha se já estiver sendo iniciada em outro lugar
 date_default_timezone_set('America/Sao_Paulo');
 
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
@@ -160,12 +161,12 @@ unset($_SESSION['form_feedback']);
         /* Tabela de Gerenciamento */
         .table-container { overflow-x: auto; }
         .table-container table { width: 100%; border-collapse: collapse; }
-        .table-container th, .table-container td { padding: 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
+        .table-container th, .table-container td { padding: 1rem; text-align: left; border-bottom: 1px solid var(--border-color); vertical-align: middle; }
         .table-container th { background-color: #1e2a3a; font-weight: 600; }
         .table-container tbody tr:hover { background-color: #2a3038; }
         .table-container td form { display: flex; align-items: center; gap: 0.5rem; }
         .table-container td input[type="number"] { width: 100px; text-align: center; padding: 0.4rem; background-color: var(--bg-dark); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); }
-        .table-container td button { padding: 0.4rem 0.8rem; font-size: 0.9rem; background-color: var(--accent-blue); color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+        .table-container td button { padding: 0.4rem 0.8rem; font-size: 0.9rem; background-color: var(--accent-blue); color: #fff; border: none; border-radius: 6px; cursor: pointer; white-space: nowrap; }
         .table-container td button.red { background-color: var(--accent-red); }
         .table-container td button.green { background-color: var(--accent-green); }
         .table-container td button:hover { opacity: 0.8; }
@@ -346,8 +347,8 @@ unset($_SESSION['form_feedback']);
                                 <th>Bônus a Pagar (R$)</th>
                                 <th>Ajustar Bônus</th>
                                 <th>Status</th>
-                                <th>Ações</th>
-                            </tr>
+                                <th>Ativar/Desativar</th>
+                                <th>Zerar Faturamento</th> </tr>
                         </thead>
                         <tbody id="bonus-table-body">
                             </tbody>
@@ -363,138 +364,107 @@ unset($_SESSION['form_feedback']);
             const bonusTableBody = document.getElementById('bonus-table-body');
 
             const fetchAndRenderData = async () => {
+                // <-- ALTERAÇÃO: Verifica se o usuário está digitando em um input antes de atualizar a tela
+                const activeElement = document.activeElement;
+                if (activeElement && activeElement.tagName === 'INPUT' && activeElement.closest('#bonus-table-body')) {
+                    // Se o elemento focado for um input dentro da tabela de bônus, pula a atualização
+                    return;
+                }
+
                 try {
                     const response = await fetch('/get-game-and-bonus-data.php');
                     const result = await response.json();
 
                     if (result.success) {
+                        // Passa os dados para as funções de renderização
                         renderGamesTable(result.data.games);
                         renderBonusTable(result.data.bonus_systems);
                     } else {
                         console.error("Erro na API:", result.error);
                         gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">${result.error}</td></tr>`;
-                        bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">${result.error}</td></tr>`;
+                        bonusTableBody.innerHTML = `<tr><td colspan="10" style="text-align: center;">${result.error}</td></tr>`;
                     }
                 } catch (error) {
                     console.error("Erro ao buscar dados:", error);
                     gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">Erro de conexão.</td></tr>`;
-                    bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">Erro de conexão.</td></tr>`;
+                    bonusTableBody.innerHTML = `<tr><td colspan="10" style="text-align: center;">Erro de conexão.</td></tr>`;
                 }
             };
 
             const renderGamesTable = (games) => {
-                gamesTableBody.innerHTML = '';
+                let html = '';
                 if (games && games.length > 0) {
                     games.forEach(game => {
-                        const row = document.createElement('tr');
-                        row.innerHTML = `
-                            <td>${game.name}</td>
-                            <td>R$ ${parseFloat(game.bet_cost).toFixed(2).replace('.', ',')}</td>
-                            <td></td>
+                        html += `
+                            <tr>
+                                <td>${game.name}</td>
+                                <td>R$ ${parseFloat(game.bet_cost).toFixed(2).replace('.', ',')}</td>
+                                <td></td>
+                            </tr>
                         `;
-                        gamesTableBody.appendChild(row);
                     });
                 } else {
-                    gamesTableBody.innerHTML = `<tr><td colspan="3" style="text-align: center;">Nenhum jogo encontrado.</td></tr>`;
+                    html = `<tr><td colspan="3" style="text-align: center;">Nenhum jogo encontrado.</td></tr>`;
                 }
+                gamesTableBody.innerHTML = html;
             };
 
-            // ✅ LÓGICA CORRIGIDA: Esta função irá atualizar os valores sem mexer nos inputs
             const renderBonusTable = (bonus_systems) => {
-                if (!bonus_systems || bonus_systems.length === 0) {
-                    bonusTableBody.innerHTML = `<tr><td colspan="9" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
-                    return;
+                let html = '';
+                if (bonus_systems && bonus_systems.length > 0) {
+                    bonus_systems.forEach(bonus => {
+                        const statusClass = bonus.is_bonus_active ? 'status-badge active' : 'status-badge inactive';
+                        const statusText = bonus.is_bonus_active ? 'Ativo' : 'Inativo';
+
+                        // <-- ALTERAÇÃO: Adicionamos a nova célula (td) para o botão de zerar faturamento
+                        html += `
+                            <tr>
+                                <td>${bonus.game_name}</td>
+                                <td>R$ ${parseFloat(bonus.current_faturamento).toFixed(2).replace('.', ',')}</td>
+                                <td>R$ ${parseFloat(bonus.current_bonus_paid).toFixed(2).replace('.', ',')}</td>
+                                <td>R$ ${parseFloat(bonus.faturamento_meta).toFixed(2).replace('.', ',')}</td>
+                                <td>
+                                    <form method="POST" action="update_bonus_settings.php">
+                                        <input type="hidden" name="game_name" value="${bonus.game_name}">
+                                        <input type="number" name="faturamento_meta" value="${parseFloat(bonus.faturamento_meta).toFixed(2)}" step="0.01" min="0">
+                                        <button type="submit">Atualizar</button>
+                                    </form>
+                                </td>
+                                <td>R$ ${parseFloat(bonus.bonus_amount).toFixed(2).replace('.', ',')}</td>
+                                <td>
+                                    <form method="POST" action="update_bonus_settings.php">
+                                        <input type="hidden" name="game_name" value="${bonus.game_name}">
+                                        <input type="number" name="bonus_amount" value="${parseFloat(bonus.bonus_amount).toFixed(2)}" step="0.01" min="0">
+                                        <button type="submit">Atualizar</button>
+                                    </form>
+                                </td>
+                                <td>
+                                    <span class="${statusClass}">${statusText}</span>
+                                </td>
+                                <td>
+                                    <form method="POST" action="toggle_bonus_status.php">
+                                        <input type="hidden" name="game_name" value="${bonus.game_name}">
+                                        <button type="submit" class="${bonus.is_bonus_active ? 'red' : 'green'}">
+                                            ${bonus.is_bonus_active ? 'Desativar' : 'Ativar'}
+                                        </button>
+                                    </form>
+                                </td>
+                                <td>
+                                    <form method="POST" action="reset_faturamento.php" onsubmit="return confirm('Tem certeza que deseja zerar o faturamento deste jogo? Esta ação não pode ser desfeita.');">
+                                        <input type="hidden" name="game_name" value="${bonus.game_name}">
+                                        <button type="submit" class="red">Zerar</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        `;
+                    });
+                } else {
+                    html = `<tr><td colspan="10" style="text-align: center;">Nenhum sistema de bônus configurado.</td></tr>`;
                 }
-
-                // Cria um array para armazenar as linhas a serem adicionadas/atualizadas
-                const newTableBodyContent = [];
-
-                bonus_systems.forEach(bonus => {
-                    const statusClass = bonus.is_bonus_active ? 'status-badge active' : 'status-badge inactive';
-                    const statusText = bonus.is_bonus_active ? 'Ativo' : 'Inativo';
-                    const gameNameId = bonus.game_name.replace(/\s/g, '-');
-
-                    // Constrói a linha completa com todos os dados
-                    newTableBodyContent.push(`
-                        <tr id="bonus-row-${gameNameId}">
-                            <td>${bonus.game_name}</td>
-                            <td>R$ ${parseFloat(bonus.current_faturamento).toFixed(2).replace('.', ',')}</td>
-                            <td>R$ ${parseFloat(bonus.current_bonus_paid).toFixed(2).replace('.', ',')}</td>
-                            <td>R$ ${parseFloat(bonus.faturamento_meta).toFixed(2).replace('.', ',')}</td>
-                            <td>
-                                <form method="POST" action="update_bonus_settings.php">
-                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
-                                    <input type="number" name="faturamento_meta" value="${parseFloat(bonus.faturamento_meta).toFixed(2)}" step="0.01" min="0" style="width: 100px;">
-                                    <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
-                                </form>
-                            </td>
-                            <td>R$ ${parseFloat(bonus.bonus_amount).toFixed(2).replace('.', ',')}</td>
-                            <td>
-                                <form method="POST" action="update_bonus_settings.php">
-                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
-                                    <input type="number" name="bonus_amount" value="${parseFloat(bonus.bonus_amount).toFixed(2)}" step="0.01" min="0" style="width: 100px;">
-                                    <button type="submit" class="submit-btn" style="width: auto; padding: 0.4rem 0.8rem;">Atualizar</button>
-                                </form>
-                            </td>
-                            <td>
-                                <span class="${statusClass}">
-                                    ${statusText}
-                                </span>
-                            </td>
-                            <td>
-                                <form method="POST" action="toggle_bonus_status.php">
-                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
-                                    <button type="submit" class="submit-btn ${bonus.is_bonus_active ? 'red' : 'green'}" style="width: auto; padding: 0.4rem 0.8rem;">
-                                        ${bonus.is_bonus_active ? 'Desativar' : 'Ativar'}
-                                    </button>
-                                </form>
-                                <form method="POST" action="reset_faturamento.php" style="margin-top: 0.5rem;">
-                                    <input type="hidden" name="game_name" value="${bonus.game_name}">
-                                    <button type="submit" class="submit-btn red" style="width: auto; padding: 0.4rem 0.8rem;">Zerar Faturamento</button>
-                                </form>
-                            </td>
-                        </tr>
-                    `);
-                });
-
-                // Agora, substitui o conteúdo da tabela de forma mais segura
-                // Preserva o conteúdo dos inputs sem apagá-los e recriá-los
-                // Esta é a parte que evita que a digitação seja interrompida
-                const tempDiv = document.createElement('div');
-                tempDiv.innerHTML = newTableBodyContent.join('');
-                const newRows = Array.from(tempDiv.querySelectorAll('tr'));
-
-                // Itera sobre as linhas existentes para atualizar os dados
-                Array.from(bonusTableBody.children).forEach(existingRow => {
-                    const existingGameName = existingRow.querySelector('td').textContent;
-                    const newBonusData = bonus_systems.find(b => b.game_name === existingGameName);
-
-                    if (newBonusData) {
-                        existingRow.querySelector('td:nth-child(2)').textContent = `R$ ${parseFloat(newBonusData.current_faturamento).toFixed(2).replace('.', ',')}`;
-                        existingRow.querySelector('td:nth-child(3)').textContent = `R$ ${parseFloat(newBonusData.current_bonus_paid).toFixed(2).replace('.', ',')}`;
-                        existingRow.querySelector('td:nth-child(4)').textContent = `R$ ${parseFloat(newBonusData.faturamento_meta).toFixed(2).replace('.', ',')}`;
-                        existingRow.querySelector('td:nth-child(6)').textContent = `R$ ${parseFloat(newBonusData.bonus_amount).toFixed(2).replace('.', ',')}`;
-
-                        const statusSpan = existingRow.querySelector('.status-badge');
-                        statusSpan.textContent = newBonusData.is_bonus_active ? 'Ativo' : 'Inativo';
-                        statusSpan.className = `status-badge ${newBonusData.is_bonus_active ? 'active' : 'inactive'}`;
-
-                        const toggleButton = existingRow.querySelector('button[name="game_name"]');
-                        toggleButton.textContent = newBonusData.is_bonus_active ? 'Desativar' : 'Ativar';
-                        toggleButton.className = `submit-btn ${newBonusData.is_bonus_active ? 'red' : 'green'}`;
-                    }
-                });
-
-                // Adiciona as novas linhas que ainda não existem
-                newRows.forEach(newRow => {
-                    const gameName = newRow.querySelector('td').textContent;
-                    const existingRow = bonusTableBody.querySelector(`#bonus-row-${gameName.replace(/\s/g, '-')}`);
-                    if (!existingRow) {
-                        bonusTableBody.appendChild(newRow);
-                    }
-                });
+                bonusTableBody.innerHTML = html;
             };
 
+            // Inicia a busca de dados assim que a página carregar
             fetchAndRenderData();
 
             // Atualiza os dados a cada 3 segundos
