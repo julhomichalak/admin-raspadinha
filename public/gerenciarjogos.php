@@ -365,7 +365,7 @@ unset($_SESSION['form_feedback']);
 
             const fetchAndRenderData = async () => {
                 try {
-                    const response = await fetch('/api/get-game-and-bonus-data.php');
+                    const response = await fetch('/get-game-and-bonus-data.php');
                     const result = await response.json();
 
                     if (result.success) {
