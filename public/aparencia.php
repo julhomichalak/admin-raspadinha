@@ -187,6 +187,10 @@ unset($_SESSION['form_feedback']);
                         <form action="salvar_cores.php" method="POST">
                             <input type="hidden" name="tab" value="header">
                             <div class="form-group">
+                                <label for="background-header">Cor de Fundo do Header</label>
+                                <input type="color" id="background-header" name="background-header" value="<?= htmlspecialchars($cores_atuais['background-header'] ?? '#74bcfb') ?>">
+                            </div>
+                            <div class="form-group">
                                 <label for="header-link-color">Cor dos Links do Menu</label>
                                 <input type="color" id="header-link-color" name="header-link-color" value="<?= htmlspecialchars($cores_atuais['header-link-color'] ?? '#fafafa') ?>">
                             </div>
@@ -292,6 +296,10 @@ unset($_SESSION['form_feedback']);
                         <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
                         <form action="salvar_cores.php" method="POST">
                             <input type="hidden" name="tab" value="geral">
+                            <div class="form-group">
+                                <label for="background">Cor de Fundo do Site</label>
+                                <input type="color" id="background" name="background" value="<?= htmlspecialchars($cores_atuais['background'] ?? '#111111') ?>">
+                            </div>
                             <div class="form-group">
                                 <label for="primary">Cor Primária (Destaques, botões e links)</label>
                                 <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
