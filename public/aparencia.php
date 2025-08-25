@@ -1,60 +1,163 @@
 <?php
 // public/aparencia.php
+require_once __DIR__ . '/../includes/auth_check.php'; // Garante que o admin está logado
 require_once __DIR__ . '/../config/database.php';
 
-// Define a página atual para o menu lateral
-$page = 'aparencia';
+$page = 'aparencia'; // Define a página ativa para o menu
+$admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
-// Busca as configurações de tema atuais do banco de dados
+// Tenta buscar as cores atuais salvas no banco de dados
 try {
-    $stmt = $pdo->query("SELECT nome_config, valor_config FROM configuracoes_tema");
-    // PDO::FETCH_KEY_PAIR cria um array associativo ('nome_config' => 'valor_config')
+    global $pdo;
+    $stmt = $pdo->prepare("SELECT nome_config, valor_config FROM configuracoes_tema");
+    $stmt->execute();
+    // Cria um array associativo, ex: ['primary' => '#28e504']
     $cores_atuais = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
-} catch (Exception $e) {
-    // Em caso de erro, define um array vazio para não quebrar o formulário
+} catch (PDOException $e) {
+    // Se der erro, usa um array vazio e prepara uma mensagem de erro
+    $_SESSION['form_feedback'] = [
+        'type' => 'error',
+        'message' => 'Erro ao buscar configurações de aparência: ' . $e->getMessage()
+    ];
     $cores_atuais = [];
-    // Você pode querer logar o erro $e->getMessage()
 }
 
-// Pega a mensagem de feedback da sessão, se houver
+// Pega qualquer mensagem de feedback da sessão (ex: "Salvo com sucesso!")
 $feedback = $_SESSION['form_feedback'] ?? null;
 unset($_SESSION['form_feedback']);
 ?>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin - Gerenciar Aparência</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* CSS GERAL DA DASHBOARD (COPIADO DO SEU PADRÃO) */
+        :root {
+            --bg-dark: #0D1117;
+            --bg-light: #161B22;
+            --border-color: #30363D;
+            --text-primary: #c9d1d9;
+            --text-secondary: #8b949e;
+            --accent-blue: #58A6FF;
+            --accent-green: #3FB950;
+            --accent-red: #E24C4C;
+        }
+        * { box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background-color: var(--bg-dark); color: var(--text-primary); margin:0; }
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 2rem;
+            padding: 2rem;
+            min-height: 100vh;
+        }
+        .sidebar { background-color: var(--bg-light); border: 1px solid var(--border-color); border-radius: 10px; padding: 1.5rem; display: flex; flex-direction: column; }
+        .admin-profile { text-align: center; border-bottom: 1px solid var(--border-color); padding-bottom: 1.5rem; }
+        .admin-profile .icon { font-size: 4rem; color: var(--accent-blue); }
+        .admin-profile h3 { margin: 0.5rem 0 0.2rem 0; }
+        .admin-profile p { margin: 0; font-size: 0.9rem; color: var(--text-secondary); }
+        .sidebar-nav { list-style: none; padding: 0; margin: 1.5rem 0; }
+        .sidebar-nav a { display: flex; align-items: center; gap: 0.75rem; color: var(--text-secondary); text-decoration: none; padding: 0.75rem 1rem; border-radius: 6px; font-weight: 500; transition: all 0.2s; }
+        .sidebar-nav a:hover { background-color: #2a3038; color: var(--text-primary); }
+        .sidebar-nav a.active { background-color: var(--accent-blue); color: #fff; font-weight: 600; }
+        .logout-btn { margin-top: auto; }
+        .logout-btn a { display: flex; align-items: center; gap: 0.75rem; color: var(--text-secondary); text-decoration: none; padding: 0.75rem 1rem; border-radius: 6px; font-weight: 500; border: 1px solid var(--text-secondary); }
+        .logout-btn a:hover { background-color: #2a3038; color: var(--text-primary); }
+        .main-content { overflow-y: auto; }
+        .page-header { border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 2rem; }
+        .card { background-color: var(--bg-light); padding: 2rem; border-radius: 10px; border: 1px solid var(--border-color); }
+        .submit-btn { padding: 0.8rem 1.5rem; background-color: var(--accent-blue); color: #fff; border: none; border-radius: 6px; font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
+        .submit-btn:hover { background-color: #4a90e2; }
+        .feedback-box { padding: 1rem; margin-bottom: 1.5rem; border-radius: 6px; border: 1px solid transparent; }
+        .feedback-box.success { background-color: rgba(63, 185, 80, 0.1); border-color: var(--accent-green); color: var(--accent-green); }
+        .feedback-box.error { background-color: rgba(226, 76, 76, 0.1); border-color: var(--accent-red); color: var(--accent-red); }
 
-<div class="page-header">
-    <h1>Gerenciar Aparência</h1>
-    <p class="text-secondary">Personalize as cores principais do seu site.</p>
-</div>
+        /* ESTILOS ESPECÍFICOS PARA O FORMULÁRIO DE CORES */
+        .form-group {
+            margin-bottom: 1.5rem;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+        .form-group input[type="color"] {
+            width: 100px;
+            height: 40px;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            cursor: pointer;
+            padding: 0.25rem;
+            background-color: var(--bg-light);
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-grid">
+        <aside class="sidebar">
+            <div class="admin-profile">
+                <i class="bi bi-person-circle icon"></i>
+                <h3><?= htmlspecialchars($admin_user) ?></h3>
+                <p>Administrador</p>
+            </div>
+            <ul class="sidebar-nav">
+                <li><a href="index.php?page=dashboard" class="<?= ($page === 'dashboard') ? 'active' : '' ?>"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a></li>
+                <li><a href="index.php?page=usuarios" class="<?= ($page === 'usuarios') ? 'active' : '' ?>"><i class="bi bi-people-fill"></i> Usuários</a></li>
+                <li><a href="index.php?page=financeiro" class="<?= ($page === 'financeiro') ? 'active' : '' ?>"><i class="bi bi-wallet2"></i> Financeiro</a></li>
+                <li><a href="index.php?page=relatorios" class="<?= ($page === 'relatorios') ? 'active' : '' ?>"><i class="bi bi-file-earmark-bar-graph-fill"></i> Relatórios</a></li>
+                <li><a href="index.php?page=contasdemo" class="<?= ($page === 'contasdemo') ? 'active' : '' ?>"><i class="bi bi-joystick"></i> Contas Demo</a></li>
+                <li><a href="index.php?page=gerenciarjogos" class="<?= ($page === 'gerenciarjogos') ? 'active' : '' ?>"><i class="bi bi-gear-fill"></i> Gerenciar Jogos</a></li>
+                <li><a href="index.php?page=aparencia" class="<?= ($page === 'aparencia') ? 'active' : '' ?>"><i class="bi bi-palette-fill"></i> Aparência</a></li>
+                <li><a href="index.php?page=gerenciarpagamentos" class="<?= ($page === 'gerenciarpagamentos') ? 'active' : '' ?>"><i class="bi bi-credit-card-fill"></i> Métodos de Pagamento</a></li>
+            </ul>
+            <div class="logout-btn">
+                <a href="../logout.php"><i class="bi bi-box-arrow-right"></i> Sair da Conta</a>
+            </div>
+        </aside>
 
-<?php if ($feedback): ?>
-    <div class="feedback-box <?= htmlspecialchars($feedback['type']) ?>">
-        <strong><?= htmlspecialchars($feedback['message']) ?></strong>
+        <main class="main-content">
+            <div class="page-header">
+                <h1>Gerenciar Aparência</h1>
+                <p class="text-secondary">Personalize as cores principais do seu site.</p>
+            </div>
+
+            <?php if ($feedback): ?>
+                <div class="feedback-box <?= htmlspecialchars($feedback['type']) ?>">
+                    <strong><?= htmlspecialchars($feedback['message']) ?></strong>
+                </div>
+            <?php endif; ?>
+
+            <div class="card">
+                <h2>Cores do Tema</h2>
+                <form action="salvar_cores.php" method="POST">
+                    <div class="form-group">
+                        <label for="primary">Cor Primária (Destaques, botões e links)</label>
+                        <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="background">Cor de Fundo Principal</label>
+                        <input type="color" id="background" name="background" value="<?= htmlspecialchars($cores_atuais['background'] ?? '#111111') ?>">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="foreground">Cor do Texto Principal</label>
+                        <input type="color" id="foreground" name="foreground" value="<?= htmlspecialchars($cores_atuais['foreground'] ?? '#e0e0e0') ?>">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="border">Cor das Bordas e Separadores</label>
+                        <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
+                    </div>
+
+                    <button type="submit" class="submit-btn">Salvar Alterações</button>
+                </form>
+            </div>
+        </main>
     </div>
-<?php endif; ?>
-
-<div class="card">
-    <h2>Cores do Tema</h2>
-    <form action="salvar_cores.php" method="POST">
-        <div class="form-group">
-            <label for="primary">Cor Primária (Destaques, botões e links)</label>
-            <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
-        </div>
-
-        <div class="form-group">
-            <label for="background">Cor de Fundo Principal</label>
-            <input type="color" id="background" name="background" value="<?= htmlspecialchars($cores_atuais['background'] ?? '#111111') ?>">
-        </div>
-
-        <div class="form-group">
-            <label for="foreground">Cor do Texto Principal</label>
-            <input type="color" id="foreground" name="foreground" value="<?= htmlspecialchars($cores_atuais['foreground'] ?? '#e0e0e0') ?>">
-        </div>
-
-        <div class="form-group">
-            <label for="border">Cor das Bordas e Separadores</label>
-            <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
-        </div>
-
-        <button type="submit" class="submit-btn" style="width: auto; padding: 0.8rem 1.5rem;">Salvar Alterações</button>
-    </form>
-</div>
+</body>
+</html>

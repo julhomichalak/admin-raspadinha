@@ -17,11 +17,11 @@ $cores_para_salvar = [
 ];
 
 try {
+    global $pdo;
     $pdo->beginTransaction();
 
-    // Esta query usa a sintaxe do PostgreSQL para "UPSERT":
-    // Se a 'nome_config' já existir, ele atualiza o 'valor_config'.
-    // Se não existir, ele insere um novo registro.
+    // Sintaxe do PostgreSQL para "UPSERT":
+    // Se a 'nome_config' já existir, atualiza. Se não, insere.
     $sql = "INSERT INTO configuracoes_tema (nome_config, valor_config) VALUES (:nome, :valor)
             ON CONFLICT (nome_config)
             DO UPDATE SET valor_config = EXCLUDED.valor_config";
