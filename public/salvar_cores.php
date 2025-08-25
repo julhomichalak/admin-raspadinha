@@ -11,21 +11,22 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 // Lista de cores que esperamos receber do formulário
 $cores_para_salvar = [
     // Cores Gerais
-    'primary'               => $_POST['primary'] ?? null,
-    'background'            => $_POST['background'] ?? null,
-    'foreground'            => $_POST['foreground'] ?? null,
-    'border'                => $_POST['border'] ?? null,
+    'general-primary'               => $_POST['general-primary'] ?? null,
+    'general-background'            => $_POST['general-background'] ?? null,
+    'general-foreground'            => $_POST['general-foreground'] ?? null,
+    'general-border'                => $_POST['general-border'] ?? null,
+    'header-background'     => $_POST['header-background'] ?? null,
 
     // Cores do Header
-    'background-header'     => $_POST['background-header'] ?? null,
     'header-link-color'     => $_POST['header-link-color'] ?? null,
     'header-link-hover-bg'  => $_POST['header-link-hover-bg'] ?? null,
     'header-login-bg'       => $_POST['header-login-bg'] ?? null,
     'header-login-hover-bg' => $_POST['header-login-hover-bg'] ?? null,
     'header-register-bg'    => $_POST['header-register-bg'] ?? null,
+    'header-bottom-nav-bg' => $_POST['header-bottom-nav-bg'] ?? null,
 
     // Cores dos Modais
-    'modal-bg'                 => $_POST['modal-bg'] ?? null,
+    'modal-background'                 => $_POST['modal-background'] ?? null,
     'modal-border'             => $_POST['modal-border'] ?? null,
     'modal-input-bg'           => $_POST['modal-input-bg'] ?? null,
     'modal-input-border'       => $_POST['modal-input-border'] ?? null,
