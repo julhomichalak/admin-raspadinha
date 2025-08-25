@@ -1,21 +1,18 @@
 <?php
 // public/aparencia.php
-require_once __DIR__ . '/../includes/auth_check.php'; // Garante que o admin está logado
+require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 
-$page = 'aparencia'; // Define a página ativa para o menu
-$tab = $_GET['tab'] ?? 'header'; // Define a aba ativa por padrão para 'header'
+$page = 'aparencia';
+$tab = $_GET['tab'] ?? 'header';
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
-// Tenta buscar as cores atuais salvas no banco de dados
 try {
     global $pdo;
     $stmt = $pdo->prepare("SELECT nome_config, valor_config FROM configuracoes_tema");
     $stmt->execute();
-    // Cria um array associativo, ex: ['primary' => '#28e504']
     $cores_atuais = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 } catch (PDOException $e) {
-    // Se der erro, usa um array vazio e prepara uma mensagem de erro
     $_SESSION['form_feedback'] = [
         'type' => 'error',
         'message' => 'Erro ao buscar configurações de aparência: ' . $e->getMessage()
@@ -23,7 +20,6 @@ try {
     $cores_atuais = [];
 }
 
-// Pega qualquer mensagem de feedback da sessão (ex: "Salvo com sucesso!")
 $feedback = $_SESSION['form_feedback'] ?? null;
 unset($_SESSION['form_feedback']);
 ?>
@@ -112,7 +108,7 @@ unset($_SESSION['form_feedback']);
             list-style: none;
         }
         .tab-nav-item {
-            margin-bottom: -1px; /* Para o efeito de borda */
+            margin-bottom: -1px;
         }
         .tab-nav-link {
             display: block;
@@ -175,6 +171,9 @@ unset($_SESSION['form_feedback']);
                     <a href="?page=aparencia&tab=header" class="tab-nav-link <?= ($tab === 'header') ? 'active' : '' ?>">Header</a>
                 </li>
                 <li class="tab-nav-item">
+                    <a href="?page=aparencia&tab=modals" class="tab-nav-link <?= ($tab === 'modals') ? 'active' : '' ?>">Modais</a>
+                </li>
+                <li class="tab-nav-item">
                     <a href="?page=aparencia&tab=geral" class="tab-nav-link <?= ($tab === 'geral') ? 'active' : '' ?>">Geral</a>
                 </li>
             </ul>
@@ -188,24 +187,12 @@ unset($_SESSION['form_feedback']);
                         <form action="salvar_cores.php" method="POST">
                             <input type="hidden" name="tab" value="header">
                             <div class="form-group">
-                                <label for="header-bg">Cor de Fundo do Header</label>
-                                <input type="color" id="header-bg" name="header-bg" value="<?= htmlspecialchars($cores_atuais['header-bg'] ?? '#111111') ?>">
-                            </div>
-                            <div class="form-group">
                                 <label for="header-link-color">Cor dos Links do Menu</label>
                                 <input type="color" id="header-link-color" name="header-link-color" value="<?= htmlspecialchars($cores_atuais['header-link-color'] ?? '#fafafa') ?>">
                             </div>
                             <div class="form-group">
                                 <label for="header-link-hover-bg">Cor de Fundo do Hover dos Links</label>
                                 <input type="color" id="header-link-hover-bg" name="header-link-hover-bg" value="<?= htmlspecialchars($cores_atuais['header-link-hover-bg'] ?? '#27272a') ?>">
-                            </div>
-                            <div class="form-group">
-                                <label for="header-balance-bg">Fundo do Card de Saldo</label>
-                                <input type="color" id="header-balance-bg" name="header-balance-bg" value="<?= htmlspecialchars($cores_atuais['header-balance-bg'] ?? '#1c1c1c') ?>">
-                            </div>
-                            <div class="form-group">
-                                <label for="header-balance-text">Cor do Texto do Saldo</label>
-                                <input type="color" id="header-balance-text" name="header-balance-text" value="<?= htmlspecialchars($cores_atuais['header-balance-text'] ?? '#e0e0e0') ?>">
                             </div>
                             <div class="form-group">
                                 <label for="header-login-bg">Fundo do Botão de Login</label>
@@ -224,39 +211,13 @@ unset($_SESSION['form_feedback']);
                     </div>
                 </div>
 
-                <div class="tab-pane <?= ($tab === 'geral') ? 'active' : '' ?>">
+                <div class="tab-pane <?= ($tab === 'modals') ? 'active' : '' ?>">
                     <div class="card">
-                        <h2>Cores Gerais do Tema</h2>
-                        <p class="text-secondary">Edite as cores principais que afetam todo o site, como o fundo, texto, etc.</p>
-                        <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
-                        <form action="salvar_cores.php" method="POST">
-                            <input type="hidden" name="tab" value="geral">
-                            <div class="form-group">
-                                <label for="primary">Cor Primária (Destaques, botões e links)</label>
-                                <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
-                            </div>
-                            <div class="form-group">
-                                <label for="background">Cor de Fundo Principal</label>
-                                <input type="color" id="background" name="background" value="<?= htmlspecialchars($cores_atuais['background'] ?? '#111111') ?>">
-                            </div>
-                            <div class="form-group">
-                                <label for="foreground">Cor do Texto Principal</label>
-                                <input type="color" id="foreground" name="foreground" value="<?= htmlspecialchars($cores_atuais['foreground'] ?? '#e0e0e0') ?>">
-                            </div>
-                            <div class="form-group">
-                                <label for="border">Cor das Bordas e Separadores</label>
-                                <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
-                            </div>
-                            <button type="submit" class="submit-btn">Salvar Alterações</button>
-                        </form>
-                    </div>
-
-                    <div class="card" style="margin-top: 2rem;">
                         <h2>Cores dos Modais (Login e Registro)</h2>
                         <p class="text-secondary">Personalize as cores dos pop-ups de login e registro.</p>
                         <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
                         <form action="salvar_cores.php" method="POST">
-                            <input type="hidden" name="tab" value="geral">
+                            <input type="hidden" name="tab" value="modals">
                             <div class="form-group">
                                 <label for="modal-bg">Fundo do Modal</label>
                                 <input type="color" id="modal-bg" name="modal-bg" value="<?= htmlspecialchars($cores_atuais['modal-bg'] ?? '#111111') ?>">
@@ -312,12 +273,36 @@ unset($_SESSION['form_feedback']);
                             <div class="form-group">
                                 <label for="modal-gradient-primary">Cor 1 do Gradiente (RGBA)</label>
                                 <input type="text" id="modal-gradient-primary" name="modal-gradient-primary" value="<?= htmlspecialchars($cores_atuais['modal-gradient-primary'] ?? 'rgba(40, 229, 4, .15)') ?>">
-                                <small class="text-secondary">Use o formato RGBA (e.g., rgba(40, 229, 4, .15))</small>
+                                <small class="text-secondary">Use o formato RGBA (ex: rgba(40, 229, 4, .15))</small>
                             </div>
                             <div class="form-group">
                                 <label for="modal-gradient-secondary">Cor 2 do Gradiente (RGBA)</label>
                                 <input type="text" id="modal-gradient-secondary" name="modal-gradient-secondary" value="<?= htmlspecialchars($cores_atuais['modal-gradient-secondary'] ?? 'rgba(40, 229, 4, .1)') ?>">
-                                <small class="text-secondary">Use o formato RGBA (e.g., rgba(40, 229, 4, .1))</small>
+                                <small class="text-secondary">Use o formato RGBA (ex: rgba(40, 229, 4, .1))</small>
+                            </div>
+                            <button type="submit" class="submit-btn">Salvar Alterações</button>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="tab-pane <?= ($tab === 'geral') ? 'active' : '' ?>">
+                    <div class="card">
+                        <h2>Cores Gerais do Tema</h2>
+                        <p class="text-secondary">Edite as cores principais que afetam todo o site, exceto o header e os modais.</p>
+                        <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
+                        <form action="salvar_cores.php" method="POST">
+                            <input type="hidden" name="tab" value="geral">
+                            <div class="form-group">
+                                <label for="primary">Cor Primária (Destaques, botões e links)</label>
+                                <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="foreground">Cor do Texto Principal</label>
+                                <input type="color" id="foreground" name="foreground" value="<?= htmlspecialchars($cores_atuais['foreground'] ?? '#e0e0e0') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="border">Cor das Bordas e Separadores</label>
+                                <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
                             </div>
                             <button type="submit" class="submit-btn">Salvar Alterações</button>
                         </form>
