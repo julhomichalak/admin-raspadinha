@@ -10,10 +10,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 // Lista de cores que esperamos receber do formulário
 $cores_para_salvar = [
-    'primary'    => $_POST['primary'] ?? null,
-    'background' => $_POST['background'] ?? null,
-    'foreground' => $_POST['foreground'] ?? null,
-    'border'     => $_POST['border'] ?? null,
+    'primary'           => $_POST['primary'] ?? null,
+    'background'        => $_POST['background'] ?? null,
+    'foreground'        => $_POST['foreground'] ?? null,
+    'border'            => $_POST['border'] ?? null,
+    'nav-background'    => $_POST['nav-background'] ?? null,
+    'user-balance-text' => $_POST['user-balance-text'] ?? null,
 ];
 
 try {

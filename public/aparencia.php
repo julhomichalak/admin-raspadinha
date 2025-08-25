@@ -154,6 +154,16 @@ unset($_SESSION['form_feedback']);
                         <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
                     </div>
 
+                    <div class="form-group">
+                        <label for="nav-background">Cor de Fundo do Menu de Navegação</label>
+                        <input type="color" id="nav-background" name="nav-background" value="<?= htmlspecialchars($cores_atuais['nav-background'] ?? '#111111') ?>">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="user-balance-text">Cor do Texto do Saldo do Usuário</label>
+                        <input type="color" id="user-balance-text" name="user-balance-text" value="<?= htmlspecialchars($cores_atuais['user-balance-text'] ?? '#e0e0e0') ?>">
+                    </div>
+
                     <button type="submit" class="submit-btn">Salvar Alterações</button>
                 </form>
             </div>
