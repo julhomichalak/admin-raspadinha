@@ -95,6 +95,14 @@ unset($_SESSION['form_feedback']);
             padding: 0.25rem;
             background-color: var(--bg-light);
         }
+        .form-group input[type="text"] {
+            width: 100%;
+            padding: 0.5rem;
+            background-color: var(--bg-light);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            color: var(--text-primary);
+        }
         /* ESTILOS DAS ABAS */
         .tab-nav {
             display: flex;
@@ -248,7 +256,7 @@ unset($_SESSION['form_feedback']);
                         <p class="text-secondary">Personalize as cores dos pop-ups de login e registro.</p>
                         <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
                         <form action="salvar_cores.php" method="POST">
-                            <input type="hidden" name="tab" value="modals">
+                            <input type="hidden" name="tab" value="geral">
                             <div class="form-group">
                                 <label for="modal-bg">Fundo do Modal</label>
                                 <input type="color" id="modal-bg" name="modal-bg" value="<?= htmlspecialchars($cores_atuais['modal-bg'] ?? '#111111') ?>">
@@ -259,7 +267,7 @@ unset($_SESSION['form_feedback']);
                             </div>
                             <div class="form-group">
                                 <label for="modal-input-bg">Fundo dos Campos de Input</label>
-                                <input type="color" id="modal-input-bg" name="modal-input-bg" value="<?= htmlspecialchars($cores_atuais['modal-input-bg'] ?? '#111111') ?>">
+                                <input type="color" id="modal-input-bg" name="modal-input-bg" value="<?= htmlspecialchars($cores_atuais['modal-input-bg'] ?? 'transparent') ?>">
                             </div>
                             <div class="form-group">
                                 <label for="modal-input-border">Borda dos Campos de Input</label>
@@ -300,6 +308,16 @@ unset($_SESSION['form_feedback']);
                             <div class="form-group">
                                 <label for="modal-error-color">Cor da Mensagem de Erro</label>
                                 <input type="color" id="modal-error-color" name="modal-error-color" value="<?= htmlspecialchars($cores_atuais['modal-error-color'] ?? '#ff6b6b') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-gradient-primary">Cor 1 do Gradiente (RGBA)</label>
+                                <input type="text" id="modal-gradient-primary" name="modal-gradient-primary" value="<?= htmlspecialchars($cores_atuais['modal-gradient-primary'] ?? 'rgba(40, 229, 4, .15)') ?>">
+                                <small class="text-secondary">Use o formato RGBA (e.g., rgba(40, 229, 4, .15))</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-gradient-secondary">Cor 2 do Gradiente (RGBA)</label>
+                                <input type="text" id="modal-gradient-secondary" name="modal-gradient-secondary" value="<?= htmlspecialchars($cores_atuais['modal-gradient-secondary'] ?? 'rgba(40, 229, 4, .1)') ?>">
+                                <small class="text-secondary">Use o formato RGBA (e.g., rgba(40, 229, 4, .1))</small>
                             </div>
                             <button type="submit" class="submit-btn">Salvar Alterações</button>
                         </form>

@@ -41,6 +41,8 @@ $cores_para_salvar = [
     'modal-close-btn-hover-color' => $_POST['modal-close-btn-hover-color'] ?? null,
     'modal-success-color'      => $_POST['modal-success-color'] ?? null,
     'modal-error-color'        => $_POST['modal-error-color'] ?? null,
+    'modal-gradient-primary'   => $_POST['modal-gradient-primary'] ?? null,
+    'modal-gradient-secondary' => $_POST['modal-gradient-secondary'] ?? null,
 ];
 
 try {
@@ -56,8 +58,8 @@ try {
     $stmt = $pdo->prepare($sql);
 
     foreach ($cores_para_salvar as $nome => $valor) {
-        // Valida se a cor é um código hexadecimal válido (simplificado)
-        if ($valor && preg_match('/^#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})$/', $valor)) {
+        // Valida se a cor é um código hexadecimal válido (simplificado) ou um RGBA
+        if ($valor && (preg_match('/^#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})$/', $valor) || strpos($valor, 'rgba') === 0)) {
             $stmt->execute([':nome' => $nome, ':valor' => $valor]);
         }
     }
