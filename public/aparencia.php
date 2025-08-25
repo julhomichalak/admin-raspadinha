@@ -178,6 +178,7 @@ unset($_SESSION['form_feedback']);
                         <p class="text-secondary">Ajuste as cores da barra de navegação principal e dos botões de login/registro.</p>
                         <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
                         <form action="salvar_cores.php" method="POST">
+                            <input type="hidden" name="tab" value="header">
                             <div class="form-group">
                                 <label for="header-bg">Cor de Fundo do Header</label>
                                 <input type="color" id="header-bg" name="header-bg" value="<?= htmlspecialchars($cores_atuais['header-bg'] ?? '#111111') ?>">
@@ -206,7 +207,7 @@ unset($_SESSION['form_feedback']);
                                 <label for="header-login-hover-bg">Hover do Botão de Login</label>
                                 <input type="color" id="header-login-hover-bg" name="header-login-hover-bg" value="<?= htmlspecialchars($cores_atuais['header-login-hover-bg'] ?? '#2c2c2c') ?>">
                             </div>
-                             <div class="form-group">
+                            <div class="form-group">
                                 <label for="header-register-bg">Cor de Fundo do Botão de Registro</label>
                                 <input type="color" id="header-register-bg" name="header-register-bg" value="<?= htmlspecialchars($cores_atuais['header-register-bg'] ?? '#28e504') ?>">
                             </div>
@@ -218,9 +219,10 @@ unset($_SESSION['form_feedback']);
                 <div class="tab-pane <?= ($tab === 'geral') ? 'active' : '' ?>">
                     <div class="card">
                         <h2>Cores Gerais do Tema</h2>
-                        <p class="text-secondary">Edite as cores principais que afetam todo o site, exceto o header.</p>
+                        <p class="text-secondary">Edite as cores principais que afetam todo o site, como o fundo, texto, etc.</p>
                         <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
                         <form action="salvar_cores.php" method="POST">
+                            <input type="hidden" name="tab" value="geral">
                             <div class="form-group">
                                 <label for="primary">Cor Primária (Destaques, botões e links)</label>
                                 <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
@@ -236,6 +238,68 @@ unset($_SESSION['form_feedback']);
                             <div class="form-group">
                                 <label for="border">Cor das Bordas e Separadores</label>
                                 <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
+                            </div>
+                            <button type="submit" class="submit-btn">Salvar Alterações</button>
+                        </form>
+                    </div>
+
+                    <div class="card" style="margin-top: 2rem;">
+                        <h2>Cores dos Modais (Login e Registro)</h2>
+                        <p class="text-secondary">Personalize as cores dos pop-ups de login e registro.</p>
+                        <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
+                        <form action="salvar_cores.php" method="POST">
+                            <input type="hidden" name="tab" value="modals">
+                            <div class="form-group">
+                                <label for="modal-bg">Fundo do Modal</label>
+                                <input type="color" id="modal-bg" name="modal-bg" value="<?= htmlspecialchars($cores_atuais['modal-bg'] ?? '#111111') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-border">Borda do Modal e Formulário</label>
+                                <input type="color" id="modal-border" name="modal-border" value="<?= htmlspecialchars($cores_atuais['modal-border'] ?? '#27272a') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-input-bg">Fundo dos Campos de Input</label>
+                                <input type="color" id="modal-input-bg" name="modal-input-bg" value="<?= htmlspecialchars($cores_atuais['modal-input-bg'] ?? '#111111') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-input-border">Borda dos Campos de Input</label>
+                                <input type="color" id="modal-input-border" name="modal-input-border" value="<?= htmlspecialchars($cores_atuais['modal-input-border'] ?? '#27272a') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-input-color">Cor do Texto dos Inputs</label>
+                                <input type="color" id="modal-input-color" name="modal-input-color" value="<?= htmlspecialchars($cores_atuais['modal-input-color'] ?? '#e0e0e0') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-input-icon">Cor dos Ícones nos Inputs</label>
+                                <input type="color" id="modal-input-icon" name="modal-input-icon" value="<?= htmlspecialchars($cores_atuais['modal-input-icon'] ?? '#777') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-separator-color">Cor do Separador "OU"</label>
+                                <input type="color" id="modal-separator-color" name="modal-separator-color" value="<?= htmlspecialchars($cores_atuais['modal-separator-color'] ?? '#555') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-register-link-color">Cor do Link "Registrar"</label>
+                                <input type="color" id="modal-register-link-color" name="modal-register-link-color" value="<?= htmlspecialchars($cores_atuais['modal-register-link-color'] ?? '#28e504') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-login-link-color">Cor do Link "Entrar"</label>
+                                <input type="color" id="modal-login-link-color" name="modal-login-link-color" value="<?= htmlspecialchars($cores_atuais['modal-login-link-color'] ?? '#28e504') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-close-btn-color">Cor do Botão Fechar</label>
+                                <input type="color" id="modal-close-btn-color" name="modal-close-btn-color" value="<?= htmlspecialchars($cores_atuais['modal-close-btn-color'] ?? '#777') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-close-btn-hover-color">Hover do Botão Fechar</label>
+                                <input type="color" id="modal-close-btn-hover-color" name="modal-close-btn-hover-color" value="<?= htmlspecialchars($cores_atuais['modal-close-btn-hover-color'] ?? '#fff') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-success-color">Cor da Mensagem de Sucesso</label>
+                                <input type="color" id="modal-success-color" name="modal-success-color" value="<?= htmlspecialchars($cores_atuais['modal-success-color'] ?? '#28e504') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-error-color">Cor da Mensagem de Erro</label>
+                                <input type="color" id="modal-error-color" name="modal-error-color" value="<?= htmlspecialchars($cores_atuais['modal-error-color'] ?? '#ff6b6b') ?>">
                             </div>
                             <button type="submit" class="submit-btn">Salvar Alterações</button>
                         </form>
