@@ -11,13 +11,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 // Lista de cores que esperamos receber do formulário
 $cores_para_salvar = [
     // Cores Gerais
-    'general-primary'               => $_POST['general-primary'] ?? null,
-    'general-background'            => $_POST['general-background'] ?? null,
-    'general-foreground'            => $_POST['general-foreground'] ?? null,
-    'general-border'                => $_POST['general-border'] ?? null,
-    'header-background'     => $_POST['header-background'] ?? null,
+    'primary'               => $_POST['primary'] ?? null,
+    'background'            => $_POST['background'] ?? null,
+    'foreground'            => $_POST['foreground'] ?? null,
+    'border'                => $_POST['border'] ?? null,
 
     // Cores do Header
+    'header-background'     => $_POST['header-background'] ?? null,
     'header-link-color'     => $_POST['header-link-color'] ?? null,
     'header-link-hover-bg'  => $_POST['header-link-hover-bg'] ?? null,
     'header-login-bg'       => $_POST['header-login-bg'] ?? null,

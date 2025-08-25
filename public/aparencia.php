@@ -168,17 +168,45 @@ unset($_SESSION['form_feedback']);
 
             <ul class="tab-nav">
                 <li class="tab-nav-item">
+                    <a href="?page=aparencia&tab=geral" class="tab-nav-link <?= ($tab === 'geral') ? 'active' : '' ?>">Geral</a>
+                </li>
+                <li class="tab-nav-item">
                     <a href="?page=aparencia&tab=header" class="tab-nav-link <?= ($tab === 'header') ? 'active' : '' ?>">Header</a>
                 </li>
                 <li class="tab-nav-item">
                     <a href="?page=aparencia&tab=modals" class="tab-nav-link <?= ($tab === 'modals') ? 'active' : '' ?>">Modais</a>
                 </li>
-                <li class="tab-nav-item">
-                    <a href="?page=aparencia&tab=geral" class="tab-nav-link <?= ($tab === 'geral') ? 'active' : '' ?>">Geral</a>
-                </li>
             </ul>
 
             <div class="tab-content">
+                <div class="tab-pane <?= ($tab === 'geral') ? 'active' : '' ?>">
+                    <div class="card">
+                        <h2>Cores Gerais do Tema</h2>
+                        <p class="text-secondary">Edite as cores principais que afetam todo o site, exceto o header e os modais.</p>
+                        <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
+                        <form action="salvar_cores.php" method="POST">
+                            <input type="hidden" name="tab" value="geral">
+                            <div class="form-group">
+                                <label for="background">Cor de Fundo do Site</label>
+                                <input type="color" id="background" name="background" value="<?= htmlspecialchars($cores_atuais['background'] ?? '#111111') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="primary">Cor Primária (Destaques, botões e links)</label>
+                                <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="foreground">Cor do Texto Principal</label>
+                                <input type="color" id="foreground" name="foreground" value="<?= htmlspecialchars($cores_atuais['foreground'] ?? '#e0e0e0') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="border">Cor das Bordas e Separadores</label>
+                                <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
+                            </div>
+                            <button type="submit" class="submit-btn">Salvar Alterações</button>
+                        </form>
+                    </div>
+                </div>
+
                 <div class="tab-pane <?= ($tab === 'header') ? 'active' : '' ?>">
                     <div class="card">
                         <h2>Cores do Header e Botões de Acesso</h2>
@@ -296,25 +324,25 @@ unset($_SESSION['form_feedback']);
                 <div class="tab-pane <?= ($tab === 'geral') ? 'active' : '' ?>">
                     <div class="card">
                         <h2>Cores Gerais do Tema</h2>
-                        <p class="text-secondary">Edite as cores principais que afetam todo o site.</p>
+                        <p class="text-secondary">Edite as cores principais que afetam todo o site, como o fundo, texto, etc.</p>
                         <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
                         <form action="salvar_cores.php" method="POST">
                             <input type="hidden" name="tab" value="geral">
                             <div class="form-group">
-                                <label for="general-background">Cor de Fundo do Site</label>
-                                <input type="color" id="general-background" name="general-background" value="<?= htmlspecialchars($cores_atuais['general-background'] ?? '#111111') ?>">
+                                <label for="background">Cor de Fundo do Site</label>
+                                <input type="color" id="background" name="background" value="<?= htmlspecialchars($cores_atuais['background'] ?? '#111111') ?>">
                             </div>
                             <div class="form-group">
-                                <label for="general-primary">Cor Primária (Destaques, botões e links)</label>
-                                <input type="color" id="general-primary" name="general-primary" value="<?= htmlspecialchars($cores_atuais['general-primary'] ?? '#28e504') ?>">
+                                <label for="primary">Cor Primária (Destaques, botões e links)</label>
+                                <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
                             </div>
                             <div class="form-group">
-                                <label for="general-foreground">Cor do Texto Principal</label>
-                                <input type="color" id="general-foreground" name="general-foreground" value="<?= htmlspecialchars($cores_atuais['general-foreground'] ?? '#e0e0e0') ?>">
+                                <label for="foreground">Cor do Texto Principal</label>
+                                <input type="color" id="foreground" name="foreground" value="<?= htmlspecialchars($cores_atuais['foreground'] ?? '#e0e0e0') ?>">
                             </div>
                             <div class="form-group">
-                                <label for="general-border">Cor das Bordas e Separadores</label>
-                                <input type="color" id="general-border" name="general-border" value="<?= htmlspecialchars($cores_atuais['general-border'] ?? '#27272a') ?>">
+                                <label for="border">Cor das Bordas e Separadores</label>
+                                <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
                             </div>
                             <button type="submit" class="submit-btn">Salvar Alterações</button>
                         </form>
