@@ -10,12 +10,17 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 // Lista de cores que esperamos receber do formulário
 $cores_para_salvar = [
-    'primary'           => $_POST['primary'] ?? null,
-    'background'        => $_POST['background'] ?? null,
-    'foreground'        => $_POST['foreground'] ?? null,
-    'border'            => $_POST['border'] ?? null,
-    'nav-background'    => $_POST['nav-background'] ?? null,
-    'user-balance-text' => $_POST['user-balance-text'] ?? null,
+    'primary'               => $_POST['primary'] ?? null,
+    'background'            => $_POST['background'] ?? null,
+    'foreground'            => $_POST['foreground'] ?? null,
+    'border'                => $_POST['border'] ?? null,
+    'header-bg'             => $_POST['header-bg'] ?? null,
+    'header-link-color'     => $_POST['header-link-color'] ?? null,
+    'header-link-hover-bg'  => $_POST['header-link-hover-bg'] ?? null,
+    'header-balance-bg'     => $_POST['header-balance-bg'] ?? null,
+    'header-balance-text'   => $_POST['header-balance-text'] ?? null,
+    'header-login-bg'       => $_POST['header-login-bg'] ?? null,
+    'header-login-hover-bg' => $_POST['header-login-hover-bg'] ?? null,
 ];
 
 try {
@@ -48,5 +53,5 @@ try {
     $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Erro ao salvar as cores.'];
 }
 
-header('Location: index.php?page=aparencia');
+header('Location: index.php?page=aparencia&tab=header'); // Redireciona para a aba do header
 exit;

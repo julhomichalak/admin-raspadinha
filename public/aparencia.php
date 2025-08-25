@@ -4,6 +4,7 @@ require_once __DIR__ . '/../includes/auth_check.php'; // Garante que o admin est
 require_once __DIR__ . '/../config/database.php';
 
 $page = 'aparencia'; // Define a página ativa para o menu
+$tab = $_GET['tab'] ?? 'header'; // Define a aba ativa por padrão para 'header'
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
 // Tenta buscar as cores atuais salvas no banco de dados
@@ -94,6 +95,36 @@ unset($_SESSION['form_feedback']);
             padding: 0.25rem;
             background-color: var(--bg-light);
         }
+        /* ESTILOS DAS ABAS */
+        .tab-nav {
+            display: flex;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 2rem;
+            padding-left: 0;
+            list-style: none;
+        }
+        .tab-nav-item {
+            margin-bottom: -1px; /* Para o efeito de borda */
+        }
+        .tab-nav-link {
+            display: block;
+            padding: 0.75rem 1.25rem;
+            color: var(--text-secondary);
+            text-decoration: none;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s;
+        }
+        .tab-nav-link.active {
+            color: var(--accent-blue);
+            border-bottom-color: var(--accent-blue);
+            font-weight: 600;
+        }
+        .tab-content .tab-pane {
+            display: none;
+        }
+        .tab-content .tab-pane.active {
+            display: block;
+        }
     </style>
 </head>
 <body>
@@ -122,7 +153,7 @@ unset($_SESSION['form_feedback']);
         <main class="main-content">
             <div class="page-header">
                 <h1>Gerenciar Aparência</h1>
-                <p class="text-secondary">Personalize as cores principais do seu site.</p>
+                <p class="text-secondary">Personalize o tema e as cores do seu site.</p>
             </div>
 
             <?php if ($feedback): ?>
@@ -131,41 +162,81 @@ unset($_SESSION['form_feedback']);
                 </div>
             <?php endif; ?>
 
-            <div class="card">
-                <h2>Cores do Tema</h2>
-                <form action="salvar_cores.php" method="POST">
-                    <div class="form-group">
-                        <label for="primary">Cor Primária (Destaques, botões e links)</label>
-                        <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
-                    </div>
+            <ul class="tab-nav">
+                <li class="tab-nav-item">
+                    <a href="?page=aparencia&tab=header" class="tab-nav-link <?= ($tab === 'header') ? 'active' : '' ?>">Header</a>
+                </li>
+                <li class="tab-nav-item">
+                    <a href="?page=aparencia&tab=geral" class="tab-nav-link <?= ($tab === 'geral') ? 'active' : '' ?>">Geral</a>
+                </li>
+            </ul>
 
-                    <div class="form-group">
-                        <label for="background">Cor de Fundo Principal</label>
-                        <input type="color" id="background" name="background" value="<?= htmlspecialchars($cores_atuais['background'] ?? '#111111') ?>">
+            <div class="tab-content">
+                <div class="tab-pane <?= ($tab === 'header') ? 'active' : '' ?>">
+                    <div class="card">
+                        <h2>Cores do Header e Botões de Acesso</h2>
+                        <p class="text-secondary">Ajuste as cores da barra de navegação principal e dos botões de login/registro.</p>
+                        <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
+                        <form action="salvar_cores.php" method="POST">
+                            <div class="form-group">
+                                <label for="header-bg">Cor de Fundo do Header</label>
+                                <input type="color" id="header-bg" name="header-bg" value="<?= htmlspecialchars($cores_atuais['header-bg'] ?? '#111111') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="header-link-color">Cor dos Links do Menu</label>
+                                <input type="color" id="header-link-color" name="header-link-color" value="<?= htmlspecialchars($cores_atuais['header-link-color'] ?? '#fafafa') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="header-link-hover-bg">Cor de Fundo do Hover dos Links</label>
+                                <input type="color" id="header-link-hover-bg" name="header-link-hover-bg" value="<?= htmlspecialchars($cores_atuais['header-link-hover-bg'] ?? '#27272a') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="header-balance-bg">Fundo do Card de Saldo</label>
+                                <input type="color" id="header-balance-bg" name="header-balance-bg" value="<?= htmlspecialchars($cores_atuais['header-balance-bg'] ?? '#1c1c1c') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="header-balance-text">Cor do Texto do Saldo</label>
+                                <input type="color" id="header-balance-text" name="header-balance-text" value="<?= htmlspecialchars($cores_atuais['header-balance-text'] ?? '#e0e0e0') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="header-login-bg">Fundo do Botão de Login</label>
+                                <input type="color" id="header-login-bg" name="header-login-bg" value="<?= htmlspecialchars($cores_atuais['header-login-bg'] ?? '#1c1c1c') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="header-login-hover-bg">Hover do Botão de Login</label>
+                                <input type="color" id="header-login-hover-bg" name="header-login-hover-bg" value="<?= htmlspecialchars($cores_atuais['header-login-hover-bg'] ?? '#2c2c2c') ?>">
+                            </div>
+                            <button type="submit" class="submit-btn">Salvar Alterações</button>
+                        </form>
                     </div>
+                </div>
 
-                    <div class="form-group">
-                        <label for="foreground">Cor do Texto Principal</label>
-                        <input type="color" id="foreground" name="foreground" value="<?= htmlspecialchars($cores_atuais['foreground'] ?? '#e0e0e0') ?>">
+                <div class="tab-pane <?= ($tab === 'geral') ? 'active' : '' ?>">
+                    <div class="card">
+                        <h2>Cores Gerais do Tema</h2>
+                        <p class="text-secondary">Edite as cores principais que afetam todo o site.</p>
+                        <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
+                        <form action="salvar_cores.php" method="POST">
+                             <div class="form-group">
+                                <label for="primary">Cor Primária (Destaques, botões e links)</label>
+                                <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="background">Cor de Fundo Principal</label>
+                                <input type="color" id="background" name="background" value="<?= htmlspecialchars($cores_atuais['background'] ?? '#111111') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="foreground">Cor do Texto Principal</label>
+                                <input type="color" id="foreground" name="foreground" value="<?= htmlspecialchars($cores_atuais['foreground'] ?? '#e0e0e0') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="border">Cor das Bordas e Separadores</label>
+                                <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
+                            </div>
+                            <button type="submit" class="submit-btn">Salvar Alterações</button>
+                        </form>
                     </div>
-
-                    <div class="form-group">
-                        <label for="border">Cor das Bordas e Separadores</label>
-                        <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="nav-background">Cor de Fundo do Menu de Navegação</label>
-                        <input type="color" id="nav-background" name="nav-background" value="<?= htmlspecialchars($cores_atuais['nav-background'] ?? '#111111') ?>">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="user-balance-text">Cor do Texto do Saldo do Usuário</label>
-                        <input type="color" id="user-balance-text" name="user-balance-text" value="<?= htmlspecialchars($cores_atuais['user-balance-text'] ?? '#e0e0e0') ?>">
-                    </div>
-
-                    <button type="submit" class="submit-btn">Salvar Alterações</button>
-                </form>
+                </div>
             </div>
         </main>
     </div>
