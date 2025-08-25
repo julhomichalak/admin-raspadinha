@@ -15,9 +15,9 @@ $cores_para_salvar = [
     'background'            => $_POST['background'] ?? null,
     'foreground'            => $_POST['foreground'] ?? null,
     'border'                => $_POST['border'] ?? null,
-    'header-bg'             => $_POST['header-bg'] ?? null, // Agora no card "Geral"
 
-    // Cores do Header (separado do fundo)
+    // Cores do Header
+    'background-header'     => $_POST['background-header'] ?? null,
     'header-link-color'     => $_POST['header-link-color'] ?? null,
     'header-link-hover-bg'  => $_POST['header-link-hover-bg'] ?? null,
     'header-login-bg'       => $_POST['header-login-bg'] ?? null,
@@ -69,6 +69,6 @@ try {
     $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Erro ao salvar as cores.'];
 }
 
-$redirect_tab = $_POST['tab'] ?? 'header';
+$redirect_tab = $_POST['tab'] ?? 'geral';
 header('Location: index.php?page=aparencia&tab=' . urlencode($redirect_tab));
 exit;

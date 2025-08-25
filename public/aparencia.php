@@ -4,7 +4,7 @@ require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 
 $page = 'aparencia';
-$tab = $_GET['tab'] ?? 'header';
+$tab = $_GET['tab'] ?? 'geral';
 $admin_user = $_SESSION['admin_user'] ?? 'Admin';
 
 try {
@@ -188,7 +188,7 @@ unset($_SESSION['form_feedback']);
                             <input type="hidden" name="tab" value="header">
                             <div class="form-group">
                                 <label for="background-header">Cor de Fundo do Header</label>
-                                <input type="color" id="background-header" name="background-header" value="<?= htmlspecialchars($cores_atuais['background-header'] ?? '#74bcfb') ?>">
+                                <input type="color" id="background-header" name="background-header" value="<?= htmlspecialchars($cores_atuais['background-header'] ?? '#111111') ?>">
                             </div>
                             <div class="form-group">
                                 <label for="header-link-color">Cor dos Links do Menu</label>
@@ -311,6 +311,10 @@ unset($_SESSION['form_feedback']);
                             <div class="form-group">
                                 <label for="border">Cor das Bordas e Separadores</label>
                                 <input type="color" id="border" name="border" value="<?= htmlspecialchars($cores_atuais['border'] ?? '#27272a') ?>">
+                            </div>
+                            <div class="form-group">
+                                <label for="background-header">Cor de Fundo do Header</label>
+                                <input type="color" id="background-header" name="background-header" value="<?= htmlspecialchars($cores_atuais['background-header'] ?? '#74bcfb') ?>">
                             </div>
                             <button type="submit" class="submit-btn">Salvar Alterações</button>
                         </form>
