@@ -54,5 +54,5 @@ try {
     $_SESSION['form_feedback'] = ['type' => 'error', 'message' => 'Erro ao salvar as cores.'];
 }
 
-header('Location: index.php?page=aparencia&tab=header'); // Redireciona para a aba do header
+header('Location: index.php?page=aparencia&tab=header');
 exit;

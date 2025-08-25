@@ -206,7 +206,7 @@ unset($_SESSION['form_feedback']);
                                 <label for="header-login-hover-bg">Hover do Botão de Login</label>
                                 <input type="color" id="header-login-hover-bg" name="header-login-hover-bg" value="<?= htmlspecialchars($cores_atuais['header-login-hover-bg'] ?? '#2c2c2c') ?>">
                             </div>
-                            <div class="form-group">
+                             <div class="form-group">
                                 <label for="header-register-bg">Cor de Fundo do Botão de Registro</label>
                                 <input type="color" id="header-register-bg" name="header-register-bg" value="<?= htmlspecialchars($cores_atuais['header-register-bg'] ?? '#28e504') ?>">
                             </div>
@@ -218,10 +218,10 @@ unset($_SESSION['form_feedback']);
                 <div class="tab-pane <?= ($tab === 'geral') ? 'active' : '' ?>">
                     <div class="card">
                         <h2>Cores Gerais do Tema</h2>
-                        <p class="text-secondary">Edite as cores principais que afetam todo o site.</p>
+                        <p class="text-secondary">Edite as cores principais que afetam todo o site, exceto o header.</p>
                         <hr style="border-color: var(--border-color); margin: 1.5rem 0;">
                         <form action="salvar_cores.php" method="POST">
-                             <div class="form-group">
+                            <div class="form-group">
                                 <label for="primary">Cor Primária (Destaques, botões e links)</label>
                                 <input type="color" id="primary" name="primary" value="<?= htmlspecialchars($cores_atuais['primary'] ?? '#28e504') ?>">
                             </div>
