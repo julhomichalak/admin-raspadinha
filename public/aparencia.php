@@ -206,6 +206,10 @@ unset($_SESSION['form_feedback']);
                                 <label for="header-login-hover-bg">Hover do Botão de Login</label>
                                 <input type="color" id="header-login-hover-bg" name="header-login-hover-bg" value="<?= htmlspecialchars($cores_atuais['header-login-hover-bg'] ?? '#2c2c2c') ?>">
                             </div>
+                            <div class="form-group">
+                                <label for="header-register-bg">Cor de Fundo do Botão de Registro</label>
+                                <input type="color" id="header-register-bg" name="header-register-bg" value="<?= htmlspecialchars($cores_atuais['header-register-bg'] ?? '#28e504') ?>">
+                            </div>
                             <button type="submit" class="submit-btn">Salvar Alterações</button>
                         </form>
                     </div>

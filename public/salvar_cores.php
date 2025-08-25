@@ -21,6 +21,7 @@ $cores_para_salvar = [
     'header-balance-text'   => $_POST['header-balance-text'] ?? null,
     'header-login-bg'       => $_POST['header-login-bg'] ?? null,
     'header-login-hover-bg' => $_POST['header-login-hover-bg'] ?? null,
+    'header-register-bg'    => $_POST['header-register-bg'] ?? null,
 ];
 
 try {
